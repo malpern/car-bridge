@@ -120,3 +120,10 @@ def test_websocket_rejects_logged_out_clients(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws") as ws:
             ws.receive_json()
+
+
+def test_mic_test_page_needs_no_login(client):
+    r = client.get("/mic-test")
+    assert r.status_code == 200
+    assert "Can this browser run Car Bridge?" in r.text
+    assert client.get("/static/mic-test.js").status_code == 200

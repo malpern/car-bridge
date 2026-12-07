@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Bridge – Mic test</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/mic-test.css">
+</head>
+<body class="mic-test">
+  <!-- Nothing on this page leaves the browser: no audio, no location, no
+       results are sent to the server. It needs no login, so you can run it
+       before you've set anything else up. Do it while parked. -->
+  <header>
+    <h1>Can this browser run Car Bridge?</h1>
+    <p class="muted">Tap each test from top to bottom. Nothing you say is recorded or sent anywhere.</p>
+  </header>
+
+  <section id="verdict" class="verdict" data-state="pending">
+    <span id="verdict-text">Run the tests below.</span>
+  </section>
+
+  <ol class="checks">
+    <li class="check" id="check-https" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>Secure page (HTTPS)</h2>
+      </div>
+      <p class="detail" id="https-detail"></p>
+    </li>
+
+    <li class="check" id="check-mic" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>Microphone</h2>
+        <button id="mic-btn" class="primary">Test microphone</button>
+      </div>
+      <p class="detail" id="mic-detail">Tap the button, allow the microphone, then say something.</p>
+      <div class="meter" aria-hidden="true"><div id="meter-fill"></div><div id="meter-threshold"></div></div>
+      <p class="stats muted" id="mic-stats"></p>
+    </li>
+
+    <li class="check" id="check-worklet" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>Audio engine (AudioWorklet)</h2>
+      </div>
+      <p class="detail" id="worklet-detail">Checked during the microphone test.</p>
+    </li>
+
+    <li class="check" id="check-speaker" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>Speakers</h2>
+        <button id="speaker-btn" class="primary">Play test sound</button>
+      </div>
+      <p class="detail" id="speaker-detail">Plays a short chime the same way the co-driver plays speech.</p>
+      <div class="answer" id="speaker-answer" hidden>
+        <span>Did you hear it?</span>
+        <button class="secondary" data-heard="yes">Yes</button>
+        <button class="secondary" data-heard="no">No</button>
+      </div>
+    </li>
+
+    <li class="check" id="check-loopback" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>What the car hears</h2>
+        <button id="loop-btn" class="primary" disabled>Record 4 seconds</button>
+      </div>
+      <p class="detail" id="loopback-detail">After the microphone test, record yourself talking at a normal volume and play it back. Try once with the fan or music on.</p>
+    </li>
+
+    <li class="check" id="check-location" data-state="pending">
+      <div class="check-head">
+        <span class="pill"></span>
+        <h2>Location and speed</h2>
+        <button id="geo-btn" class="primary">Test location</button>
+      </div>
+      <p class="detail" id="location-detail">Car Bridge uses speed to hide code while you're moving.</p>
+    </li>
+  </ol>
+
+  <footer class="muted">
+    <p id="ua"></p>
+    <p><a href="/">Back to Car Bridge</a></p>
+  </footer>
+
+  <script src="/static/mic-test.js"></script>
+</body>
+</html>

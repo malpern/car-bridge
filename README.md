@@ -118,6 +118,12 @@ Add a Cloudflare **Access** policy (one-time email PIN) in front of it as a seco
 
 ## First drive: what to test (parked first!)
 
+Open `https://car.<your-domain>/mic-test` in the car first. It needs no login and sends nothing
+to the Mac. It checks, one at a time, that the browser gives the page the microphone, runs the
+audio engine, plays sound, and reports location, then tells you whether Car Bridge will work there.
+If the microphone fails, use your phone's browser instead.
+
+
 - [ ] Tap **Start co-driver**: the browser asks for the microphone, and you hear a chime.
 - [ ] Say something: the orb grows while you talk, turns amber while thinking, and you hear a reply through the car speakers.
 - [ ] **Echo:** with the radio off, does the co-driver's own voice trigger "you're talking"? (If so, the orb flickers and it cuts itself off. Tell me and I'll tune the detector.)
