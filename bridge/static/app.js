@@ -14,7 +14,7 @@ const state = {
   speedMps: null,
   caps: { server_stt: false, server_tts: false },
   running: false,    // the co-driver session is on (mic open)
-  paused: false,     // you tapped the orb to mute the mic
+  paused: false,     // you tapped the wave to mute the mic
   codriver: "idle",  // idle | listening | thinking | speaking (from the server)
 };
 
@@ -114,10 +114,14 @@ function handleEvent(event) {
 
 function setWorker(kind, text) {
   document.body.dataset.worker = kind;
-  $("worker-text").textContent = text.length > 32 ? text.slice(0, 30) + "…" : text;
+  const t = text.toLowerCase();
+  $("worker-text").textContent = t.length > 40 ? t.slice(0, 38) + "…" : t;
 }
 
-// The orb and one word are all drive mode shows.
+// Drive mode shows a waveform, one lowercase word and a status bar. Colour and
+// motion say what's happening; the words are only there for a passenger.
+const STATE_WORDS = { off: "", paused: "paused", you: "hearing you", listening: "listening", thinking: "thinking", speaking: "speaking" };
+
 function renderState() {
   let s;
   if (!state.running) s = "off";
@@ -125,9 +129,52 @@ function renderState() {
   else if (vad.inSpeech) s = "you";
   else s = player.active() ? "speaking" : state.codriver === "thinking" ? "thinking" : "listening";
   document.body.dataset.state = s;
-  const words = { off: "", paused: "Paused", you: "", listening: "Listening", thinking: "Thinking", speaking: "" };
-  $("state-word").textContent = words[s];
-  $("hint").textContent = s === "paused" ? "Tap to resume" : s === "off" ? "One tap when you get in. Then just talk." : "Just talk. Tap the circle to pause.";
+  $("state-word").textContent = STATE_WORDS[s];
+  $("hint").textContent = s === "off" ? "" : s === "paused" ? "tap the wave to resume" : "tap the wave to pause";
+}
+
+// The waveform: thin bars that follow your voice while listening, ripple while the
+// co-driver speaks, and sweep while it thinks.
+const WAVE_BARS = 56;
+const wave = { bars: [], levels: new Array(WAVE_BARS).fill(0) };
+
+function buildWave() {
+  const box = $("wave");
+  for (let i = 0; i < WAVE_BARS; i++) {
+    const bar = document.createElement("span");
+    box.appendChild(bar);
+    wave.bars.push(bar);
+  }
+  requestAnimationFrame(drawWave);
+}
+
+function pushLevel(rms) {
+  // Above the road-noise floor, compressed so quiet speech still shows.
+  const level = Math.sqrt(Math.max(0, rms - vad.noiseFloor) / 0.12);
+  wave.levels.push(Math.min(1, level));
+  wave.levels.shift();
+}
+
+function drawWave(now) {
+  const s = document.body.dataset.state;
+  const n = wave.bars.length;
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1);
+    const taper = 0.3 + 0.7 * Math.sin(Math.PI * x); // calmer at the edges
+    let h;
+    if (s === "you" || s === "listening") {
+      h = 0.05 + 0.95 * wave.levels[i];
+    } else if (s === "speaking") {
+      h = 0.12 + 0.55 * Math.abs(Math.sin(now / 170 + i * 0.5)) * (0.55 + 0.45 * Math.sin(now / 430 + i * 0.23));
+    } else if (s === "thinking") {
+      const head = ((now / 1100) % 1.5) - 0.25;
+      h = 0.05 + 0.45 * Math.exp(-((x - head) ** 2) / 0.006);
+    } else {
+      h = 0.03;
+    }
+    wave.bars[i].style.transform = `scaleY(${Math.max(0.03, h * taper).toFixed(3)})`;
+  }
+  requestAnimationFrame(drawWave);
 }
 
 // ---------------------------------------------------------------------------
@@ -147,6 +194,7 @@ const vad = {
 let audioCtx = null;
 
 $("start").onclick = startCoDriver;
+buildWave();
 $("orb").onclick = () => { state.paused = !state.paused; if (state.paused) endUtterance(true); renderState(); };
 
 async function startCoDriver() {
@@ -169,6 +217,7 @@ async function startCoDriver() {
   state.running = true;
   $("start").hidden = true;
   $("orb").hidden = false;
+  $("state-line").hidden = false;
   $("worker-strip").hidden = false;
   chime(880);
   renderState();
@@ -197,6 +246,7 @@ function onSamples(samples) {
 function onFrame(frame) {
   if (state.paused) return;
   const rms = Math.sqrt(frame.reduce((s, x) => s + x * x, 0) / frame.length);
+  pushLevel(rms);
   // Be harder to trigger while we're talking, in case the car speakers leak into the mic.
   const factor = player.active() ? 4.5 : 3.0;
   const threshold = Math.max(0.012, vad.noiseFloor * factor);

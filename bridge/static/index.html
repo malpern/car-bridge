@@ -17,18 +17,25 @@
     </div>
   </header>
 
-  <!-- DRIVE MODE: a conversation, not a control panel. Nothing to read. -->
+  <!-- DRIVE MODE: a conversation, not a control panel. Colour and motion carry the
+       state, so there is nothing to read while moving. -->
   <main id="drive" class="drive">
-    <button id="start" class="start">Start co-driver</button>
-    <button id="orb" class="orb" aria-label="Tap to pause or resume listening" hidden>
-      <span class="orb-core" id="orb-core"></span>
+    <button id="start" class="start">
+      <span class="start-label">Start co-driver</span>
+      <span class="start-sub">tap once, then just talk</span>
     </button>
-    <div class="state-word" id="state-word"></div>
-    <div class="hint" id="hint">One tap when you get in. Then just talk.</div>
-    <div class="worker-strip" id="worker-strip" hidden>
-      <span class="worker-dot" id="worker-dot"></span>
-      <span>Claude Code</span><span class="sep">·</span><span id="worker-text">Idle</span>
+    <button id="orb" class="voice" aria-label="Tap to pause or resume listening" hidden>
+      <span class="wave" id="wave"></span>
+    </button>
+    <div class="state-line" id="state-line" hidden>
+      <span class="prompt">&rsaquo;</span><span class="state-word" id="state-word"></span><span class="caret"></span>
     </div>
+    <div class="hint" id="hint"></div>
+    <footer class="statusbar" id="worker-strip" hidden>
+      <span class="sb-name">claude code</span>
+      <span class="sb-spinner" aria-hidden="true"></span>
+      <span class="sb-text" id="worker-text">idle</span>
+    </footer>
   </main>
 
   <!-- PARKED MODE: review what happened. Hidden while the car is moving. -->

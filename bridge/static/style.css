@@ -64,29 +64,55 @@ a { color: var(--cyan); }
 body[data-mode="drive"] #parked, body[data-mode="drive"] #drive-btn { display: none; }
 body[data-mode="parked"] #drive, body[data-mode="parked"] #parked-btn { display: none; }
 
-/* ---- drive mode ---- */
-.drive { height: calc(100% - 84px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; position: relative; }
-.start { width: 420px; height: 420px; border-radius: 50%; color: var(--ink); font-size: 36px; font-weight: 700;
-  background: radial-gradient(circle at 35% 30%, #d6bcfc, var(--purple) 70%); box-shadow: 0 0 60px rgba(189, 147, 249, 0.35); }
+/* ---- drive mode ----
+   Quiet and terminal-like: a thin waveform, one lowercase word with a caret, and a
+   status bar. Each state has one colour, used for the bars, the caret and a faint glow. */
+body { --state: var(--purple); --state-glow: rgba(189, 147, 249, 0.10); }
+body[data-state="you"] { --state: var(--cyan); --state-glow: rgba(139, 233, 253, 0.12); }
+body[data-state="thinking"] { --state: var(--orange); --state-glow: rgba(255, 184, 108, 0.10); }
+body[data-state="speaking"] { --state: var(--green); --state-glow: rgba(80, 250, 123, 0.10); }
+body[data-state="paused"] { --state: var(--line); --state-glow: transparent; }
 
-/* The orb: its colour and motion say what's happening, so you never need to read. */
-.orb { width: 420px; height: 420px; border-radius: 50%; background: transparent; display: grid; place-items: center; }
-.orb-core { width: 260px; height: 260px; border-radius: 50%; transition: all 0.35s ease;
-  background: radial-gradient(circle at 35% 35%, #d6bcfc, var(--purple)); box-shadow: 0 0 50px rgba(189, 147, 249, 0.35); }
-body[data-state="listening"] .orb-core { animation: breathe 4s ease-in-out infinite; }
-body[data-state="you"] .orb-core { width: 330px; height: 330px; background: radial-gradient(circle at 35% 35%, #ffffff, var(--cyan)); box-shadow: 0 0 60px rgba(139, 233, 253, 0.45); }
-body[data-state="thinking"] .orb-core { background: radial-gradient(circle at 35% 35%, var(--yellow), var(--orange)); box-shadow: 0 0 50px rgba(255, 184, 108, 0.4); animation: breathe 1.2s ease-in-out infinite; }
-body[data-state="speaking"] .orb-core { background: radial-gradient(circle at 35% 35%, #b9fdc9, var(--green)); box-shadow: 0 0 50px rgba(80, 250, 123, 0.4); animation: talk 0.5s ease-in-out infinite alternate; }
-body[data-state="paused"] .orb-core { width: 180px; height: 180px; background: var(--line); box-shadow: none; }
-@keyframes breathe { 0%, 100% { transform: scale(0.94); } 50% { transform: scale(1.04); } }
-@keyframes talk { from { transform: scale(0.97); } to { transform: scale(1.08); } }
+.drive { height: calc(100% - 84px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; position: relative;
+  background: radial-gradient(ellipse 60% 50% at 50% 46%, var(--state-glow), transparent 70%); transition: background 0.6s ease; }
 
-.state-word { font-size: 40px; font-weight: 600; min-height: 56px; color: var(--muted); }
-.hint { font-size: 28px; color: var(--muted); }
-.worker-strip { position: absolute; bottom: 28px; display: flex; gap: 12px; align-items: center; font-size: 26px; color: var(--muted); }
-.worker-strip .sep { opacity: 0.5; }
-.worker-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
-body[data-worker="busy"] .worker-dot { background: var(--orange); animation: breathe 1.2s infinite; }
+.start { min-width: 460px; padding: 34px 56px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  color: var(--text); background: linear-gradient(180deg, rgba(189, 147, 249, 0.16), rgba(189, 147, 249, 0.04));
+  border: 1px solid rgba(189, 147, 249, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 80px rgba(189, 147, 249, 0.16); }
+.start:active { transform: translateY(1px); }
+.start-label { font-size: 34px; font-weight: 600; letter-spacing: -0.01em; }
+.start-sub { font-size: var(--fs-small); color: var(--muted); font-weight: 450; }
+
+/* The waveform. Tap anywhere on it to pause. */
+.voice { width: min(820px, 86vw); height: 260px; background: transparent; border-radius: 24px; padding: 0 12px; }
+.voice:active { filter: none; }
+.wave { display: flex; align-items: center; justify-content: space-between; height: 100%; width: 100%; }
+.wave span { width: 6px; height: 100%; border-radius: 3px; background: var(--state); transform-origin: center; transform: scaleY(0.03);
+  transition: transform 70ms linear, background 0.4s ease; box-shadow: 0 0 12px var(--state-glow); }
+
+.state-line { display: flex; align-items: baseline; gap: 14px; font-size: 34px; min-height: 48px; }
+.state-line .prompt { color: var(--state); font-weight: 700; transition: color 0.4s ease; }
+.state-word { color: var(--text); font-weight: 450; }
+.caret { width: 0.55em; height: 1.05em; background: var(--state); align-self: center; animation: blink 1.1s steps(1) infinite; transition: background 0.4s ease; }
+@keyframes blink { 50% { opacity: 0; } }
+.hint { font-size: var(--fs-small); color: var(--muted); min-height: 28px; }
+
+/* A terminal-style status bar for Claude Code along the bottom. */
+.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 16px; padding: 0 28px;
+  border-top: 1px solid var(--line); background: var(--panel); font-size: var(--fs-small); color: var(--muted); }
+.sb-name { color: var(--bg); background: var(--purple); font-weight: 700; padding: 4px 12px; border-radius: 6px; }
+.sb-text { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-spinner { width: 1ch; color: var(--muted); }
+.sb-spinner::before { content: "·"; }
+body[data-worker="busy"] .sb-name { background: var(--orange); }
+body[data-worker="busy"] .sb-spinner { color: var(--orange); }
+body[data-worker="busy"] .sb-spinner::before { content: "⠋"; animation: spin 0.8s steps(1) infinite; }
+@keyframes spin {
+  0% { content: "⠋"; } 10% { content: "⠙"; } 20% { content: "⠹"; } 30% { content: "⠸"; } 40% { content: "⠼"; }
+  50% { content: "⠴"; } 60% { content: "⠦"; } 70% { content: "⠧"; } 80% { content: "⠇"; } 90% { content: "⠏"; } }
+
+@media (prefers-reduced-motion: reduce) { .caret, .sb-spinner::before { animation: none; } }
 
 /* ---- parked mode ----
    Large type, generous line height, a reading column of about 62 characters, big targets. */
