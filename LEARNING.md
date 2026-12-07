@@ -91,8 +91,57 @@ waits, worse for a 40-minute drive, which is why it isn't the default.
 
 Everything in `bridge/` stays the same. A SwiftUI client would:
 
-1. Record with `AVAudioRecorder`, POST to `/api/voice` with `URLSession`.
+1. Record with `AVAudioRecorder`, POST each utterance to `/api/utterance` with `URLSession`.
 2. Open `URLSessionWebSocketTask` to `/ws` and decode events with `Codable`.
-3. Use `.onKeyPress` to make a Bluetooth macropad trigger "talk".
+3. Use `.onKeyPress` so a Bluetooth macropad can pause the mic or stop Claude Code.
 
 The web page is the first client; a phone app would be the second, sharing the same server.
+
+## 8. The co-driver: streams and cancellation
+
+**Streams.** A brain's `respond()` is an *async generator*: it `yield`s text while Claude is still
+writing, and the conductor consumes it with `async for`.
+
+```python
+# Python (bridge/codriver/brain.py)
+async def respond(self, inputs):
+    async for event in stream:
+        if event.type == "text":
+            yield event.text
+```
+
+```swift
+// Swift: the same shape with AsyncStream
+func respond(_ inputs: [Input]) -> AsyncStream<String> {
+    AsyncStream { continuation in
+        Task {
+            for await event in stream where event.type == .text { continuation.yield(event.text) }
+            continuation.finish()
+        }
+    }
+}
+```
+
+**Cancellation is barge-in.** When you start talking, the conductor calls `task.cancel()` on the
+reply in progress. Python raises `asyncio.CancelledError` at whatever `await` the task is paused on;
+`ClaudeBrain` catches it, repairs its history, and re-raises. Swift's `task.cancel()` is the same
+idea, except Swift code checks `Task.isCancelled` (or `try Task.checkCancellation()`) instead of
+getting an exception thrown into it.
+
+**Beginner version first.** The conductor started as "reply after every utterance". The
+"quiet moment" rule (`_good_moment`) is what turns it from a walkie-talkie into a co-driver.
+Try changing `TalkPolicy` values and rerunning `scripts/simulate_drive.py` to hear the difference
+in the timeline.
+
+## 9. Voice activity detection in the browser
+
+`onFrame` in `static/app.js` is a small state machine:
+
+1. **Not speaking:** measure loudness (RMS) every 20 ms and slowly learn the road-noise level.
+   Three loud frames in a row (60 ms) means you started talking.
+2. **Speaking:** keep the audio, including 400 ms from *before* the trigger (the "pre-roll"), so
+   the first syllable isn't lost. 800 ms of quiet means you're done.
+3. **Send** the clip as a 16 kHz WAV, which is the format Whisper expects.
+
+In SwiftUI you'd do the same with an `AVAudioEngine` input tap. Apple's `SFSpeechRecognizer` can
+also do the end-of-speech detection for you; that's the advanced version.

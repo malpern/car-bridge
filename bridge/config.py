@@ -33,6 +33,13 @@ class Config:
     model: str = ""
     # Send cookies only over HTTPS. Turn off only for local http://localhost testing.
     secure_cookies: bool = True
+    # The co-driver's brain: "claude" for real conversation, "scripted" for offline demos.
+    brain: str = "scripted"
+    # Model and effort for the co-driver. Low effort keeps spoken replies quick.
+    codriver_model: str = "claude-opus-5-5"
+    codriver_effort: str = "low"
+    # macOS voice for `say`, e.g. "Ava (Premium)". Empty = system default.
+    voice: str = ""
     # Whisper model size for speech-to-text on the Mac ("base.en" is fast, "small.en" is better).
     whisper_model: str = "base.en"
 
@@ -52,4 +59,8 @@ class Config:
             model=os.environ.get("CAR_BRIDGE_MODEL", ""),
             secure_cookies=_bool("CAR_BRIDGE_SECURE_COOKIES", True),
             whisper_model=os.environ.get("CAR_BRIDGE_WHISPER_MODEL", "base.en"),
+            brain=os.environ.get("CAR_BRIDGE_BRAIN", "scripted"),
+            codriver_model=os.environ.get("CAR_BRIDGE_CODRIVER_MODEL", "claude-opus-5-5"),
+            codriver_effort=os.environ.get("CAR_BRIDGE_CODRIVER_EFFORT", "low"),
+            voice=os.environ.get("CAR_BRIDGE_VOICE", ""),
         )

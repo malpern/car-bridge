@@ -1,0 +1,11 @@
+# A short commute working on KeyPath.  Format:  M:SS  what the driver says
+# Times are when the driver starts talking. If the co-driver is mid-sentence
+# then, the driver cuts in (barge-in), exactly as in the car.
+
+0:05  Hey, let's work on KeyPath. When I switch layers really fast the app flickers. Can you fix that?
+0:40  How's it going?
+1:16  Yes, go ahead.
+1:45  What did you change?
+2:20  Next, update the package dependencies. That probably needs my approval.
+2:28  Also add a setting for the debounce time.
+3:30  How's it going?

@@ -1,27 +1,29 @@
 // Car Bridge – the page that runs in the Tesla browser.
 //
-// Plain JavaScript, no build step, so you can edit it and reload.
-// Sections: mode (drive/parked), live events, talking, speaking, parked views.
+// Plain JavaScript, no build step. Sections:
+//   1. Mode (drive / parked)        4. Speaking (sentence queue, barge-in)
+//   2. Live events                  5. Parked views
+//   3. Listening (open mic + VAD)   6. Start-up
 
 const $ = (id) => document.getElementById(id);
+// Dev/testing: open /?silent to replace speech with silent, correctly timed pauses.
+const SILENT_TTS = new URLSearchParams(location.search).has("silent");
 const state = {
-  mode: "drive",          // "drive" or "parked"
-  manualParked: false,    // you tapped "I'm parked"
-  speedMps: null,         // from GPS; null = unknown
+  mode: "drive",
+  manualParked: false,
+  speedMps: null,
   caps: { server_stt: false, server_tts: false },
-  listening: false,
-  busy: false,
+  running: false,    // the co-driver session is on (mic open)
+  paused: false,     // you tapped the orb to mute the mic
+  codriver: "idle",  // idle | listening | thinking | speaking (from the server)
 };
 
 // ---------------------------------------------------------------------------
-// Mode: the parked view (code, diffs, approvals) is only shown when you've said
-// you're parked AND the GPS doesn't show the car moving. Moving always wins.
+// 1. Mode. Parked view only when you said so AND GPS doesn't show motion.
 // ---------------------------------------------------------------------------
 const MOVING_MPS = 1.5; // about 3 mph
 
-function isMoving() {
-  return state.speedMps !== null && state.speedMps > MOVING_MPS;
-}
+const isMoving = () => state.speedMps !== null && state.speedMps > MOVING_MPS;
 
 function updateMode() {
   if (isMoving()) state.manualParked = false;
@@ -50,13 +52,12 @@ if ("geolocation" in navigator) {
 }
 
 $("parked-btn").onclick = () => {
-  if (isMoving()) return speak("Parked view is available when the car is stopped.");
+  if (isMoving()) return;
   state.manualParked = true;
   updateMode();
 };
 $("drive-btn").onclick = () => { state.manualParked = false; updateMode(); };
 
-// Every API call says which mode we're in; the server refuses code views in drive mode.
 async function api(path, options = {}) {
   const headers = { "X-Car-Mode": state.mode, ...(options.headers || {}) };
   const resp = await fetch(path, { ...options, headers });
@@ -64,8 +65,12 @@ async function api(path, options = {}) {
   return resp;
 }
 
+const postJSON = (path, body) => api(path, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
 // ---------------------------------------------------------------------------
-// Live events over a WebSocket, with automatic reconnect.
+// 2. Live events over a WebSocket, with automatic reconnect.
 // ---------------------------------------------------------------------------
 let socket = null;
 let retryMs = 1000;
@@ -87,198 +92,328 @@ setInterval(() => { if (socket && socket.readyState === 1) socket.send("ping"); 
 
 function handleEvent(event) {
   switch (event.type) {
-    case "turn_started":
-      setBusy(true);
-      addMessage("you", event.text);
+    case "say": enqueueSentence(event.utterance_id, event.seq, event.text); break;
+    case "say_end": markUtteranceEnd(event.utterance_id, event.count); break;
+    case "speech_cancel": cancelUtterance(event.utterance_id); break;
+    case "codriver_state": state.codriver = event.state; renderState(); break;
+    case "transcript": addMessage(event.who === "driver" ? "you" : "claude", event.text); break;
+    case "worker_started":
+      setWorker("busy", "Starting");
+      addMessage("status", `Claude Code started: ${event.task}`);
       break;
-    case "status":
-      setStatus(event.text);
-      if (event.text === "Ready") setBusy(false);
-      else addMessage("status", event.text);
+    case "worker_status":
+      setWorker(event.text === "Idle" ? "idle" : "busy", event.text);
       break;
-    case "reply":
-      addMessage("claude", event.full, event.spoken);
-      speak(event.spoken);
+    case "worker_done":
+      setWorker("idle", "Done");
+      addMessage("worker", event.full);
       break;
-    case "approval":
-      chime();
-      speak("One item needs your OK when you're parked.");
-      refreshApprovals();
-      break;
-    case "approval_resolved":
-      refreshApprovals();
-      break;
+    case "approval": case "approval_resolved": refreshApprovals(); break;
   }
 }
 
-function setStatus(text) {
-  // Drive mode shows only a few words: anything longer is cut.
-  $("big-status").textContent = text.length > 40 ? text.slice(0, 38) + "…" : text;
+function setWorker(kind, text) {
+  document.body.dataset.worker = kind;
+  $("worker-text").textContent = text.length > 32 ? text.slice(0, 30) + "…" : text;
 }
 
-function setBusy(busy) {
-  state.busy = busy;
-  document.body.dataset.busy = String(busy);
+// The orb and one word are all drive mode shows.
+function renderState() {
+  let s;
+  if (!state.running) s = "off";
+  else if (state.paused) s = "paused";
+  else if (vad.inSpeech) s = "you";
+  else s = player.active() ? "speaking" : state.codriver === "thinking" ? "thinking" : "listening";
+  document.body.dataset.state = s;
+  const words = { off: "", paused: "Paused", you: "", listening: "Listening", thinking: "Thinking", speaking: "" };
+  $("state-word").textContent = words[s];
+  $("hint").textContent = s === "paused" ? "Tap to resume" : s === "off" ? "One tap when you get in. Then just talk." : "Just talk. Tap the circle to pause.";
 }
 
 // ---------------------------------------------------------------------------
-// Talking. Tap once to start; recording stops by itself after you pause.
-// The Mac transcribes it (server_stt). If the Mac can't, we try the browser's
-// own speech recognition, if this browser has one.
+// 3. Listening: the mic stays open. A simple voice detector finds where you
+//    start and stop talking; each utterance goes to the Mac as a small WAV.
 // ---------------------------------------------------------------------------
-let recorder = null;
+const vad = {
+  inSpeech: false,
+  noiseFloor: 0.01,   // adapts to road noise
+  loudFrames: 0,
+  quietMs: 0,
+  speechMs: 0,
+  preRoll: [],        // last ~400 ms, so the first syllable isn't cut off
+  frames: [],         // the current utterance
+  pending: [],        // samples waiting to fill a 20 ms frame
+};
+let audioCtx = null;
 
-$("talk").onclick = () => (state.listening ? stopListening() : startListening());
+$("start").onclick = startCoDriver;
+$("orb").onclick = () => { state.paused = !state.paused; if (state.paused) endUtterance(true); renderState(); };
 
-// A Bluetooth macropad or keyboard can trigger talk with Space or Enter.
-document.addEventListener("keydown", (e) => {
-  if (state.mode !== "drive") return;
-  if (e.code === "Space" || e.code === "Enter" || e.code === "F13") {
-    e.preventDefault();
-    $("talk").click();
-  }
-});
-
-function setListening(on) {
-  state.listening = on;
-  document.body.dataset.listening = String(on);
-  $("talk-label").textContent = on ? "Listening…" : "Tap to talk";
-}
-
-async function startListening() {
-  stopSpeaking();
-  if (!state.caps.server_stt && browserRecognizer()) return startBrowserRecognition();
-  if (!state.caps.server_stt) return speak("Speech recognition isn't set up on the Mac yet.");
-
-  let stream;
+async function startCoDriver() {
+  // One tap is required: browsers only allow mic and audio after a gesture.
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    audioCtx = new AudioContext();
+    await audioCtx.audioWorklet.addModule("/static/mic-worklet.js");
+    const tap = new AudioWorkletNode(audioCtx, "mic-tap");
+    audioCtx.createMediaStreamSource(stream).connect(tap);
+    tap.port.onmessage = (e) => onSamples(e.data);
   } catch (err) {
-    return speak("I can't use the microphone in this browser.");
+    if (!startBrowserRecognition()) {
+      $("hint").textContent = "This browser won't share the microphone.";
+      return;
+    }
   }
-
-  const chunks = [];
-  recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  recorder.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop());
-    setListening(false);
-    if (recorder.cancelled) return;
-    const blob = new Blob(chunks, { type: recorder.mimeType });
-    await sendAudio(blob);
-  };
-  recorder.start();
-  setListening(true);
+  state.running = true;
+  $("start").hidden = true;
+  $("orb").hidden = false;
+  $("worker-strip").hidden = false;
   chime(880);
-  watchForSilence(stream, recorder);
+  renderState();
 }
 
-function stopListening() {
-  if (recorder && recorder.state === "recording") recorder.stop();
-}
-
-// Simple voice-activity detection: measure loudness 20x a second. After we've
-// heard speech, 1.5 s of quiet ends the recording. Give up after 8 s of silence.
-function watchForSilence(stream, rec) {
-  const ctx = new AudioContext();
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 1024;
-  ctx.createMediaStreamSource(stream).connect(analyser);
-  const samples = new Float32Array(analyser.fftSize);
-  const started = Date.now();
-  let heardSpeech = false;
-  let lastLoud = Date.now();
-
-  const timer = setInterval(() => {
-    if (rec.state !== "recording") { clearInterval(timer); ctx.close(); return; }
-    analyser.getFloatTimeDomainData(samples);
-    const rms = Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length);
-    const now = Date.now();
-    if (rms > 0.02) { heardSpeech = true; lastLoud = now; }
-    if (heardSpeech && now - lastLoud > 1500) rec.stop();
-    else if (!heardSpeech && now - started > 8000) { rec.cancelled = true; rec.stop(); }
-    else if (now - started > 45000) rec.stop();
-  }, 50);
-}
-
-async function sendAudio(blob) {
-  chime(660);
-  setStatus("Transcribing…");
-  const form = new FormData();
-  form.append("audio", blob, "speech.webm");
-  try {
-    const resp = await api("/api/voice", { method: "POST", body: form });
-    const result = await resp.json();
-    if (!resp.ok) throw new Error(result.detail || resp.status);
-    afterHeard(result);
-  } catch (err) {
-    setStatus("Ready");
-    speak("Sorry, that didn't go through.");
+function onSamples(samples) {
+  // Group the audio thread's 128-sample chunks into 20 ms frames.
+  vad.pending.push(samples);
+  const frameSize = Math.round(audioCtx.sampleRate * 0.02);
+  let total = vad.pending.reduce((n, c) => n + c.length, 0);
+  while (total >= frameSize) {
+    const frame = new Float32Array(frameSize);
+    let filled = 0;
+    while (filled < frameSize) {
+      const chunk = vad.pending[0];
+      const take = Math.min(chunk.length, frameSize - filled);
+      frame.set(chunk.subarray(0, take), filled);
+      filled += take;
+      if (take === chunk.length) vad.pending.shift(); else vad.pending[0] = chunk.subarray(take);
+    }
+    total -= frameSize;
+    onFrame(frame);
   }
 }
 
-function afterHeard(result) {
-  if (!state.busy) setStatus(result.handled === "agent" ? "Starting…" : "Ready");
-  if (result.speak) speak(result.speak);
+function onFrame(frame) {
+  if (state.paused) return;
+  const rms = Math.sqrt(frame.reduce((s, x) => s + x * x, 0) / frame.length);
+  // Be harder to trigger while we're talking, in case the car speakers leak into the mic.
+  const factor = player.active() ? 4.5 : 3.0;
+  const threshold = Math.max(0.012, vad.noiseFloor * factor);
+  const loud = rms > threshold;
+
+  if (!vad.inSpeech) {
+    vad.noiseFloor = 0.95 * vad.noiseFloor + 0.05 * rms;
+    vad.preRoll.push(frame);
+    if (vad.preRoll.length > 20) vad.preRoll.shift();
+    vad.loudFrames = loud ? vad.loudFrames + 1 : 0;
+    if (vad.loudFrames >= 3) startUtterance();
+    return;
+  }
+
+  vad.frames.push(frame);
+  vad.speechMs += 20;
+  vad.quietMs = loud ? 0 : vad.quietMs + 20;
+  if (vad.quietMs >= 800 || vad.speechMs >= 30000) endUtterance(false);
 }
 
-function browserRecognizer() {
-  return window.SpeechRecognition || window.webkitSpeechRecognition;
+function startUtterance() {
+  vad.inSpeech = true;
+  vad.frames = vad.preRoll.slice();
+  vad.preRoll = [];
+  vad.quietMs = 0;
+  vad.speechMs = 0;
+  // Barge-in: stop talking the instant the driver starts.
+  const interrupted = player.stopAll();
+  postJSON("/api/speaking", interrupted || {});
+  renderState();
 }
 
+async function endUtterance(discard) {
+  if (!vad.inSpeech) return;
+  vad.inSpeech = false;
+  const frames = vad.frames;
+  vad.frames = [];
+  renderState();
+  const spokeMs = vad.speechMs - vad.quietMs;
+  if (discard || spokeMs < 250) {
+    postJSON("/api/text", { text: "" }); // just noise: release the "driver is talking" state
+    return;
+  }
+  const form = new FormData();
+  form.append("audio", encodeWav(frames, audioCtx.sampleRate), "utterance.wav");
+  try {
+    const resp = await api("/api/utterance", { method: "POST", body: form });
+    if (!resp.ok) throw new Error(resp.status);
+  } catch (err) {
+    player.sayLocal("Sorry, that didn't go through.");
+  }
+}
+
+// 16 kHz mono 16-bit WAV: small to upload, exactly what Whisper wants.
+function encodeWav(frames, inputRate) {
+  const rate = 16000;
+  const input = new Float32Array(frames.reduce((n, f) => n + f.length, 0));
+  let offset = 0;
+  for (const f of frames) { input.set(f, offset); offset += f.length; }
+  const ratio = inputRate / rate;
+  const length = Math.floor(input.length / ratio);
+  const buffer = new ArrayBuffer(44 + length * 2);
+  const view = new DataView(buffer);
+  const write = (o, s) => [...s].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
+  write(0, "RIFF"); view.setUint32(4, 36 + length * 2, true); write(8, "WAVE");
+  write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  write(36, "data"); view.setUint32(40, length * 2, true);
+  for (let i = 0; i < length; i++) {
+    const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+// Fallback when the Mac has no speech-to-text: the browser's own recognizer.
 function startBrowserRecognition() {
-  const Recognizer = browserRecognizer();
+  const Recognizer = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognizer) return false;
   const rec = new Recognizer();
   rec.lang = "en-US";
-  rec.interimResults = false;
-  rec.onresult = async (e) => {
-    const text = e.results[0][0].transcript;
-    const resp = await api("/api/turn", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
-    });
-    afterHeard(await resp.json());
+  rec.continuous = true;
+  rec.onspeechstart = () => postJSON("/api/speaking", player.stopAll() || {});
+  rec.onresult = (e) => {
+    const result = e.results[e.results.length - 1];
+    if (result.isFinal) postJSON("/api/text", { text: result[0].transcript });
   };
-  rec.onend = () => setListening(false);
-  rec.onerror = () => { setListening(false); speak("I didn't catch that."); };
-  setListening(true);
-  chime(880);
+  rec.onend = () => { if (state.running && !state.paused) rec.start(); };
   rec.start();
+  return true;
 }
 
 // ---------------------------------------------------------------------------
-// Speaking. Prefer the Mac's voice (consistent), fall back to the browser's.
+// 4. Speaking. Sentences arrive one at a time; each plays as soon as it's
+//    ready while the next is fetched. Barge-in stops everything instantly and
+//    tells the Mac how many sentences you actually heard.
 // ---------------------------------------------------------------------------
-let currentAudio = null;
+const player = {
+  queue: [],            // [{utt, seq, clip}]
+  current: null,        // {utt, seq, clip}
+  heard: new Map(),     // utt -> sentences fully played
+  ends: new Map(),      // utt -> total sentences (from say_end)
+  cancelled: new Set(),
 
-function speak(text) {
-  if (!text) return;
-  stopSpeaking();
-  if (state.caps.server_tts) {
-    currentAudio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
-    currentAudio.play().catch(() => browserSpeak(text));
-  } else {
-    browserSpeak(text);
+  active() { return this.current !== null || this.queue.length > 0; },
+
+  stopAll() {
+    const item = this.current || this.queue[0];
+    if (!item) return null;
+    const info = { utterance_id: item.utt, heard: this.heard.get(item.utt) || 0 };
+    if (this.current) this.current.clip.stop();
+    this.queue.forEach((q) => q.clip.stop());
+    this.cancelled.add(item.utt);
+    this.queue = [];
+    this.current = null;
+    renderState();
+    return info;
+  },
+
+  sayLocal(text) { makeClip(text).play(); },
+};
+
+function enqueueSentence(utt, seq, text) {
+  if (player.cancelled.has(utt) || !state.running) return;
+  player.queue.push({ utt, seq, clip: makeClip(text) }); // starts fetching audio now
+  playNext();
+}
+
+function markUtteranceEnd(utt, count) {
+  player.ends.set(utt, count);
+  maybeReportPlayed(utt);
+}
+
+function cancelUtterance(utt) {
+  player.cancelled.add(utt);
+  if (player.current && player.current.utt === utt) player.current.clip.stop();
+  player.queue = player.queue.filter((q) => q.utt !== utt);
+}
+
+async function playNext() {
+  if (player.current || !player.queue.length) return;
+  const item = player.queue.shift();
+  player.current = item;
+  renderState();
+  const finished = await item.clip.play();
+  if (finished && !player.cancelled.has(item.utt)) {
+    player.heard.set(item.utt, (player.heard.get(item.utt) || 0) + 1);
+    maybeReportPlayed(item.utt);
+  }
+  if (player.current === item) player.current = null;
+  renderState();
+  playNext();
+}
+
+function maybeReportPlayed(utt) {
+  const total = player.ends.get(utt);
+  if (total !== undefined && (player.heard.get(utt) || 0) >= total && !player.cancelled.has(utt)) {
+    player.cancelled.add(utt); // report once
+    postJSON("/api/played", { utterance_id: utt });
   }
 }
 
-function browserSpeak(text) {
-  if (!("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1.05;
-  speechSynthesis.speak(utterance);
+// A clip plays one sentence. play() resolves true if it finished, false if stopped.
+// A safety timer resolves it anyway if the browser never reports the end
+// (some speech engines silently do nothing), so the queue can't get stuck.
+function makeClip(text) {
+  const expectedMs = (text.split(/\s+/).length / 2.6) * 1000 + 2500;
+  let resolve = null;
+  let timer = null;
+  const done = (value) => {
+    clearTimeout(timer);
+    if (resolve) { const r = resolve; resolve = null; r(value); }
+  };
+  const begin = (r) => { resolve = r; timer = setTimeout(() => done(true), expectedMs); };
+
+  if (SILENT_TTS) {  // dev mode: "speak" silently for as long as the sentence would take
+    return {
+      play() { return new Promise((r) => { resolve = r; timer = setTimeout(() => done(true), expectedMs - 2500); }); },
+      stop() { done(false); },
+    };
+  }
+
+  if (state.caps.server_tts) {
+    const audio = new Audio(`/api/tts?text=${encodeURIComponent(text)}`);
+    audio.preload = "auto";
+    return {
+      play() {
+        return new Promise((r) => {
+          begin(r);
+          audio.onended = () => done(true);
+          audio.onerror = () => done(true);
+          audio.play().catch(() => done(true));
+        });
+      },
+      stop() { audio.pause(); done(false); },
+    };
+  }
+  return {
+    play() {
+      return new Promise((r) => {
+        begin(r);
+        if (!("speechSynthesis" in window)) return;
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.05;
+        u.onend = () => done(true);
+        u.onerror = () => done(true);
+        speechSynthesis.speak(u);
+      });
+    },
+    stop() { if ("speechSynthesis" in window) speechSynthesis.cancel(); done(false); },
+  };
 }
 
-function stopSpeaking() {
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
-}
-
-// A short beep so you know listening started/stopped without looking.
+// Short tones so you know the session started without looking.
 function chime(freq = 740) {
   try {
-    const ctx = new AudioContext();
+    const ctx = audioCtx || new AudioContext();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.frequency.value = freq;
@@ -287,25 +422,23 @@ function chime(freq = 740) {
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.2);
-    osc.onended = () => ctx.close();
   } catch (_) { /* audio not allowed yet */ }
 }
 
 // ---------------------------------------------------------------------------
-// Parked views: conversation, changes (git diff), approvals.
-// Everything is inserted with textContent, never innerHTML, so code from the
-// repository can't inject anything into the page.
+// 5. Parked views. Everything uses textContent, never innerHTML.
 // ---------------------------------------------------------------------------
-function addMessage(kind, text, spoken) {
+function addMessage(kind, text) {
+  if (!text) return;
   const el = document.createElement("div");
   el.className = `msg ${kind}`;
-  el.textContent = text || "";
-  if (spoken && kind === "claude") {
-    const s = document.createElement("div");
-    s.className = "spoken";
-    s.textContent = `🔊 ${spoken}`;
-    el.appendChild(s);
+  if (kind === "worker") {
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = "Claude Code";
+    el.appendChild(label);
   }
+  el.appendChild(document.createTextNode(text));
   const box = $("conversation");
   box.appendChild(el);
   box.scrollTop = box.scrollHeight;
@@ -325,20 +458,13 @@ $("text-form").onsubmit = async (e) => {
   const text = $("text-input").value.trim();
   if (!text) return;
   $("text-input").value = "";
-  const resp = await api("/api/turn", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
-  });
-  const result = await resp.json();
-  if (result.handled !== "agent") addMessage("status", result.speak);
+  await postJSON("/api/text", { text });
 };
 
 $("stop-btn").onclick = () => api("/api/interrupt", { method: "POST" });
 $("refresh-changes").onclick = () => loadChanges();
 
-function loadParkedViews() {
-  loadChanges();
-  refreshApprovals();
-}
+function loadParkedViews() { loadChanges(); refreshApprovals(); }
 
 async function loadChanges() {
   if (state.mode !== "parked") return;
@@ -364,8 +490,7 @@ async function loadChanges() {
 }
 
 async function refreshApprovals() {
-  const resp = await api("/api/state");
-  const data = await resp.json();
+  const data = await (await api("/api/state")).json();
   renderApprovals(data.approvals);
 }
 
@@ -398,25 +523,24 @@ function renderApprovals(items) {
 }
 
 async function decide(id, approve) {
-  await api(`/api/approvals/${id}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve }),
-  });
+  await postJSON(`/api/approvals/${id}`, { approve });
   refreshApprovals();
 }
 
 // ---------------------------------------------------------------------------
-// Start up: load state, replay recent history, connect live events.
+// 6. Start-up: load state, replay recent history, connect live events.
 // ---------------------------------------------------------------------------
 (async function init() {
-  const resp = await api("/api/state");
-  const data = await resp.json();
+  const data = await (await api("/api/state")).json();
   state.caps = data.capabilities;
-  setStatus(data.status);
-  setBusy(data.busy);
+  state.codriver = data.codriver_state;
+  setWorker(data.worker_busy ? "busy" : "idle", data.worker_status);
   for (const event of data.history) {
-    if (event.type === "turn_started") addMessage("you", event.text);
-    if (event.type === "reply") addMessage("claude", event.full, event.spoken);
+    if (event.type === "transcript") addMessage(event.who === "driver" ? "you" : "claude", event.text);
+    if (event.type === "worker_started") addMessage("status", `Claude Code started: ${event.task}`);
+    if (event.type === "worker_done") addMessage("worker", event.full);
   }
   renderApprovals(data.approvals);
+  renderState();
   connect();
 })();

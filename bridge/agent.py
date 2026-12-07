@@ -27,14 +27,14 @@ Publish = Callable[[dict], Awaitable[None]]
 # instead of a second model call to summarize, Claude writes its own
 # speakable summary at the end of every reply.
 VOICE_PROMPT = """
-You are being driven by voice from a car. The person is DRIVING and cannot read code.
-Work autonomously in this repository's worktree: read, edit, build and run tests as needed.
-Never push, and never touch other directories. If a tool call is denied as "queued for
-approval", don't retry it: continue with the rest of the task and mention it at the end.
+Your tasks come from a voice co-driver relaying requests from a driver. The driver can't read
+code while driving, so work autonomously in this repository's worktree: read, edit, build and
+run tests as needed. Never push, and never touch other directories. If a tool call is denied as
+"queued for approval", don't retry it: continue with the rest of the task and mention it at the end.
 
 End EVERY reply with a <spoken>...</spoken> block: at most 2 short sentences, plain words,
 no code, no symbols, no file paths (a file name is fine), suitable for text-to-speech.
-Say what you did and the single most important thing they need to decide, if any.
+Say what you did and the single most important thing the driver needs to decide, if any.
 """.strip()
 
 SPOKEN_RE = re.compile(r"<spoken>(.*?)</spoken>", re.S | re.I)
@@ -85,16 +85,27 @@ class FakeAgent:
             item = self.approvals.add("Bash", tool_input, "Update package dependencies", tool_input["command"])
             await self.publish({"type": "approval", "approval": item.public()})
 
-        full = (
-            f"(fake agent) You asked: {prompt}\n\n"
-            "I changed `KeyMapper.swift` to debounce repeated layer switches and added a unit test.\n"
-            "All 42 tests pass."
-        )
+        spoken, detail = self._canned_result(prompt)
         await self.publish({
             "type": "reply",
-            "spoken": "Done. I added a debounce to layer switching and all 42 tests pass.",
-            "full": full,
+            "spoken": spoken,
+            "full": f"(fake agent) Task: {prompt}\n\n{detail}",
         })
+
+    @staticmethod
+    def _canned_result(prompt: str) -> tuple[str, str]:
+        p = prompt.lower()
+        if "commit" in p:
+            return ("Committed it as one change on the car branch.",
+                    "Created commit `Debounce rapid layer switches`.")
+        if "dependenc" in p or "package" in p:
+            return ("The package update is waiting for your approval; nothing else changed.",
+                    "`swift package update` needs network access, so it is queued for approval.")
+        if "setting" in p:
+            return ("I added a debounce setting, defaulting to fifty milliseconds, and the tests pass.",
+                    "Added `layerSwitchDebounce` to Preferences with a slider in Settings.")
+        return ("I added a fifty millisecond debounce to layer switching, and all 42 tests pass.",
+                "Changed `KeyMapper.swift` to ignore repeated layer switches within 50 ms; added a unit test.")
 
     async def interrupt(self) -> None:
         self._cancel.set()

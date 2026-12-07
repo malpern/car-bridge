@@ -2,16 +2,18 @@
 
 Routes at a glance:
 
-    GET  /                 the car UI (or the login page)
-    POST /login            exchange the shared token for a session cookie
-    WS   /ws               live events: status, replies, approvals
-    POST /api/voice        audio in -> transcribe -> run as a request
-    POST /api/turn         text in  -> run as a request
-    POST /api/interrupt    stop the current request
-    GET  /api/state        everything the page needs on load
-    GET  /api/changes      git diff of the worktree        (parked only)
-    POST /api/approvals/N  approve or deny a queued action (parked only)
-    GET  /api/tts?text=    spoken audio from the Mac's voice
+    GET  /                  the car UI (or the login page)
+    POST /login             exchange the shared token for a session cookie
+    WS   /ws                live events: speech to play, states, worker progress
+    POST /api/utterance     a recorded utterance (WAV) -> transcribe -> co-driver
+    POST /api/text          typed or browser-recognized text -> co-driver
+    POST /api/speaking      the mic heard the driver start talking (barge-in)
+    POST /api/played        the car finished playing an utterance
+    POST /api/interrupt     stop Claude Code's current task
+    GET  /api/state         everything the page needs on load
+    GET  /api/changes       git diff of the worktree        (parked only)
+    POST /api/approvals/N   approve or deny a queued action (parked only)
+    GET  /api/tts?text=     one sentence of speech from the Mac's voice
 
 Swift connection: each `@app.get(...)` function is like a SwiftUI view's
 `.task {}` that runs when a request arrives; `async def` / `await` work the
@@ -21,6 +23,7 @@ same way as Swift's `async func` / `await`.
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -32,37 +35,32 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import review
-from .agent import AgentBackend, ClaudeAgent, FakeAgent
+from .agent import ClaudeAgent, FakeAgent
 from .approvals import ApprovalQueue
+from .codriver.brain import ClaudeBrain, ScriptedBrain
+from .codriver.conductor import Conductor
+from .codriver.tools import CoDriverTools
 from .config import Config
-from .speech import SpeechToText, TextToSpeech
+from .speech import FakeSpeechToText, SpeechToText, TextToSpeech
+from .worker import Worker
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "car_bridge_session"
-
-# Phrases handled right here, without asking Claude. Fast and free.
-STOP_WORDS = {"stop", "cancel", "never mind", "nevermind", "abort"}
-STATUS_WORDS = {"status", "what are you doing", "how's it going", "progress"}
-REPEAT_WORDS = {"repeat", "say that again", "what did you say", "repeat that"}
-
 
 class EventHub:
     """Fans events out to every open browser tab and remembers recent ones."""
 
     def __init__(self) -> None:
         self.sockets: set[WebSocket] = set()
-        self.history: list[dict] = []
-        self.status = "Ready"
-        self.busy = False
-        self.last_spoken = ""
+        self.history: list[dict] = []  # transcript and worker results, for the parked view
+        self.worker_status = "Idle"
 
     async def publish(self, event: dict) -> None:
         event = {**event, "ts": time.time()}
-        if event["type"] == "status":
-            self.status = event["text"]
-        if event["type"] == "reply":
-            self.last_spoken = event.get("spoken", "")
-        self.history = (self.history + [event])[-200:]
+        if event["type"] == "worker_status":
+            self.worker_status = event["text"]
+        if event["type"] in {"transcript", "worker_done", "worker_started"}:
+            self.history = (self.history + [event])[-200:]
         for ws in list(self.sockets):
             try:
                 await ws.send_json(event)
@@ -70,43 +68,64 @@ class EventHub:
                 self.sockets.discard(ws)
 
 
-class Turn(BaseModel):
+class Text(BaseModel):
     text: str
+
+
+class Speaking(BaseModel):
+    utterance_id: int | None = None  # what we were playing when the driver spoke
+    heard: int | None = None  # how many of its sentences finished playing
+
+
+class Played(BaseModel):
+    utterance_id: int
 
 
 class Decision(BaseModel):
     approve: bool
 
 
-def normalize(text: str) -> str:
-    return " ".join(text.lower().strip(" .!?").split())
-
-
-def create_app(cfg: Config, agent: AgentBackend | None = None) -> FastAPI:
-    hub = EventHub()
+def build_codriver(cfg: Config, publish, fake_delay: float = 0.6):
+    """Wire worker, agent, tools, brain and conductor together. Also used by the simulator."""
     approvals = ApprovalQueue()
-    stt = SpeechToText(cfg.whisper_model)
-    tts = TextToSpeech()
+    worker = Worker(publish)
+    if cfg.agent == "claude":
+        agent = ClaudeAgent(cfg, worker.on_agent_event, approvals)
+    else:
+        agent = FakeAgent(worker.on_agent_event, approvals, delay=fake_delay)
+    worker.attach(agent)
+    tools = CoDriverTools(worker, approvals, cfg.worktree)
+    if cfg.brain == "claude":
+        brain = ClaudeBrain(tools, model=cfg.codriver_model, effort=cfg.codriver_effort)
+    else:
+        brain = ScriptedBrain(tools)
+    conductor = Conductor(brain, publish)
+    worker.listeners.append(conductor.on_worker_event)
+    return approvals, worker, agent, conductor
+
+
+def create_app(cfg: Config) -> FastAPI:
+    hub = EventHub()
+    fake_lines = os.environ.get("CAR_BRIDGE_FAKE_STT")
+    stt = FakeSpeechToText(fake_lines.split("|")) if fake_lines else SpeechToText(cfg.whisper_model)
+    tts = TextToSpeech(cfg.voice)
     sessions: set[str] = set()
     failed_logins: list[float] = []
-
-    if agent is None:
-        if cfg.agent == "claude":
-            agent = ClaudeAgent(cfg, hub.publish, approvals)
-        else:
-            agent = FakeAgent(hub.publish, approvals)
-
-    state = {"task": None}  # the running asyncio.Task, if any
+    approvals, worker, agent, conductor = build_codriver(cfg, hub.publish)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await agent.start()
+        conductor.start()
         yield
+        await conductor.stop()
         await agent.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = hub
     app.state.approvals = approvals
+    app.state.conductor = conductor
+    app.state.worker = worker
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     # ---- auth ---------------------------------------------------------------
@@ -156,77 +175,50 @@ def create_app(cfg: Config, agent: AgentBackend | None = None) -> FastAPI:
         resp.delete_cookie(COOKIE)
         return resp
 
-    # ---- running requests ---------------------------------------------------
+    # ---- talking with the co-driver -----------------------------------------
 
-    async def _run(prompt: str) -> None:
-        hub.busy = True
-        await hub.publish({"type": "turn_started", "text": prompt})
-        try:
-            await agent.run_turn(prompt)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # report, don't crash the server
-            await hub.publish({
-                "type": "reply",
-                "spoken": "Something went wrong. Details are on the parked screen.",
-                "full": f"Error: {exc!r}",
-            })
-        finally:
-            hub.busy = False
-            await hub.publish({"type": "status", "text": "Ready"})
-
-    async def handle_text(text: str) -> dict:
-        """Run local voice commands, or hand the request to Claude."""
-        said = normalize(text)
-        if not said:
-            return {"handled": "empty", "speak": "I didn't catch that."}
-        if said in STOP_WORDS:
-            if hub.busy:
-                await agent.interrupt()
-                return {"handled": "stop", "speak": "Stopping."}
-            return {"handled": "stop", "speak": "Nothing is running."}
-        if said in STATUS_WORDS:
-            waiting = len(approvals.pending())
-            extra = f" {waiting} item{'s' if waiting != 1 else ''} waiting for you when parked." if waiting else ""
-            current = hub.status if hub.busy else "Idle"
-            return {"handled": "status", "speak": f"{current}.{extra}"}
-        if said in REPEAT_WORDS:
-            return {"handled": "repeat", "speak": hub.last_spoken or "Nothing to repeat yet."}
-        if hub.busy:
-            return {"handled": "busy", "speak": "Still working on the last request. Say stop to cancel it."}
-        state["task"] = asyncio.create_task(_run(text))
-        return {"handled": "agent", "speak": "On it."}
-
-    @app.post("/api/turn", dependencies=[Depends(require_auth)])
-    async def turn(body: Turn):
-        return {"heard": body.text, **(await handle_text(body.text))}
-
-    @app.post("/api/voice", dependencies=[Depends(require_auth)])
-    async def voice(audio: UploadFile):
-        if not stt.available:
-            raise HTTPException(501, "Speech-to-text isn't installed on the Mac (pip install faster-whisper)")
+    @app.post("/api/utterance", dependencies=[Depends(require_auth)])
+    async def utterance(audio: UploadFile):
         data = await audio.read()
         if len(data) > 10 * 1024 * 1024:
             raise HTTPException(413, "Recording too long")
-        suffix = ".mp4" if "mp4" in (audio.content_type or "") else ".webm"
-        text = await stt.transcribe(data, suffix)
-        return {"heard": text, **(await handle_text(text))}
+        if not stt.available:
+            await conductor.on_user_utterance("")  # release the "driver is talking" state
+            raise HTTPException(501, "Speech-to-text isn't installed on the Mac (pip install faster-whisper)")
+        text = await stt.transcribe(data, ".wav")
+        await conductor.on_user_utterance(text)
+        return {"heard": text}
+
+    @app.post("/api/text", dependencies=[Depends(require_auth)])
+    async def text(body: Text):
+        await conductor.on_user_utterance(body.text)
+        return {"heard": body.text}
+
+    @app.post("/api/speaking", dependencies=[Depends(require_auth)])
+    async def speaking(body: Speaking):
+        await conductor.on_user_started_speaking(body.utterance_id, body.heard)
+        return {"ok": True}
+
+    @app.post("/api/played", dependencies=[Depends(require_auth)])
+    async def played(body: Played):
+        await conductor.on_played(body.utterance_id)
+        return {"ok": True}
 
     @app.post("/api/interrupt", dependencies=[Depends(require_auth)])
     async def interrupt():
-        await agent.interrupt()
-        return {"ok": True}
+        return {"stopped": await worker.stop()}
 
     @app.get("/api/state", dependencies=[Depends(require_auth)])
     async def get_state():
         return {
-            "status": hub.status,
-            "busy": hub.busy,
-            "last_spoken": hub.last_spoken,
+            "codriver_state": conductor.state,
+            "worker_status": hub.worker_status,
+            "worker_busy": worker.busy,
             "history": hub.history[-50:],
             "approvals": [a.public() for a in approvals.pending()],
             "capabilities": {"server_stt": stt.available, "server_tts": tts.available},
             "agent": cfg.agent,
+            "brain": cfg.brain,
             "worktree": cfg.worktree.name,
         }
 
@@ -251,9 +243,8 @@ def create_app(cfg: Config, agent: AgentBackend | None = None) -> FastAPI:
                 f"The driver approved this action you asked for earlier: {item.detail}. "
                 "Run it now (exactly as written), then continue."
             )
-            if hub.busy:
-                return {"approval": item.public(), "queued": True}
-            state["task"] = asyncio.create_task(_run(follow_up))
+            started = worker.start(follow_up)
+            return {"approval": item.public(), "started": started}
         return {"approval": item.public()}
 
     # ---- speech out ----------------------------------------------------------
@@ -286,14 +277,12 @@ def create_app(cfg: Config, agent: AgentBackend | None = None) -> FastAPI:
 
 
 def main() -> None:
-    import os
-
     import uvicorn
 
     cfg = Config.from_env()
     host = os.environ.get("CAR_BRIDGE_HOST", "127.0.0.1")
     port = int(os.environ.get("CAR_BRIDGE_PORT", "8787"))
-    print(f"car-bridge: agent={cfg.agent} worktree={cfg.worktree} on http://{host}:{port}")
+    print(f"car-bridge: brain={cfg.brain} agent={cfg.agent} worktree={cfg.worktree} on http://{host}:{port}")
     uvicorn.run(create_app(cfg), host=host, port=port)
 
 

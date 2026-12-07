@@ -50,7 +50,30 @@ class SpeechToText:
         return await asyncio.to_thread(self._transcribe_sync, audio, suffix)
 
 
+class FakeSpeechToText:
+    """For development without a microphone or Whisper: returns scripted lines in order.
+
+    Set CAR_BRIDGE_FAKE_STT="first line|second line|..." to use it.
+    """
+
+    available = True
+
+    def __init__(self, lines: list[str]) -> None:
+        self.lines = lines
+        self.index = 0
+
+    async def transcribe(self, audio: bytes, suffix: str = ".wav") -> str:
+        line = self.lines[self.index % len(self.lines)]
+        self.index += 1
+        return line
+
+
 class TextToSpeech:
+    def __init__(self, voice: str = "") -> None:
+        # Download a natural voice in System Settings > Accessibility > Spoken Content,
+        # then set CAR_BRIDGE_VOICE, e.g. "Ava (Premium)". The default voice sounds robotic.
+        self.voice = voice
+
     @property
     def available(self) -> bool:
         return shutil.which("say") is not None
@@ -58,8 +81,9 @@ class TextToSpeech:
     async def synthesize(self, text: str) -> bytes:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "speech.wav"
+            voice = ["-v", self.voice] if self.voice else []
             proc = await asyncio.create_subprocess_exec(
-                "say", "--data-format=LEI16@22050", "-o", str(out), "--", text[:1000],
+                "say", *voice, "--data-format=LEI16@22050", "-o", str(out), "--", text[:1000],
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
             _, err = await proc.communicate()

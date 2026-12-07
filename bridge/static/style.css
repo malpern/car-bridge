@@ -38,14 +38,26 @@ body[data-mode="drive"] #parked, body[data-mode="drive"] #drive-btn { display: n
 body[data-mode="parked"] #drive, body[data-mode="parked"] #parked-btn { display: none; }
 
 /* ---- drive mode ---- */
-.drive { height: calc(100% - 84px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
-.big-status { font-size: 64px; font-weight: 700; text-align: center; max-width: 90%; min-height: 80px; }
-.talk { width: 380px; height: 380px; border-radius: 50%; background: var(--accent); color: white; font-size: 40px; font-weight: 700; box-shadow: 0 0 0 0 rgba(79,140,255,0.5); transition: background 0.2s; }
-body[data-busy="true"] .talk { background: #2c3440; }
-body[data-busy="true"] .big-status { color: var(--busy); }
-body[data-listening="true"] .talk { background: var(--listen); animation: pulse 1.2s infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,77,79,0.6); } 100% { box-shadow: 0 0 0 48px rgba(255,77,79,0); } }
+.drive { height: calc(100% - 84px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; position: relative; }
+.start { width: 420px; height: 420px; border-radius: 50%; background: var(--accent); color: white; font-size: 40px; font-weight: 700; }
+
+/* The orb: its color and motion say what's happening, so you never need to read. */
+.orb { width: 420px; height: 420px; border-radius: 50%; background: transparent; display: grid; place-items: center; }
+.orb-core { width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #7fb0ff, var(--accent)); transition: all 0.35s ease; }
+body[data-state="listening"] .orb-core { animation: breathe 4s ease-in-out infinite; }
+body[data-state="you"] .orb-core { width: 330px; height: 330px; background: radial-gradient(circle at 35% 35%, #ffffff, #9cc2ff); }
+body[data-state="thinking"] .orb-core { background: radial-gradient(circle at 35% 35%, #ffd27a, var(--busy)); animation: breathe 1.2s ease-in-out infinite; }
+body[data-state="speaking"] .orb-core { background: radial-gradient(circle at 35% 35%, #8ef0b8, var(--ok)); animation: talk 0.5s ease-in-out infinite alternate; }
+body[data-state="paused"] .orb-core { width: 180px; height: 180px; background: #2c3440; }
+@keyframes breathe { 0%, 100% { transform: scale(0.94); } 50% { transform: scale(1.04); } }
+@keyframes talk { from { transform: scale(0.97); } to { transform: scale(1.08); } }
+
+.state-word { font-size: 44px; font-weight: 600; min-height: 56px; color: var(--muted); }
 .hint { font-size: 24px; color: var(--muted); }
+.worker-strip { position: absolute; bottom: 28px; display: flex; gap: 12px; align-items: center; font-size: 24px; color: var(--muted); }
+.worker-strip .sep { opacity: 0.5; }
+.worker-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+body[data-worker="busy"] .worker-dot { background: var(--busy); animation: breathe 1.2s infinite; }
 
 /* ---- parked mode ---- */
 .parked { height: calc(100% - 84px); display: flex; flex-direction: column; padding: 0 28px 20px; }
@@ -59,7 +71,8 @@ body[data-listening="true"] .talk { background: var(--listen); animation: pulse 
 .msg.you { align-self: flex-end; background: #1f3a6b; }
 .msg.claude { align-self: flex-start; background: #1b2027; border: 1px solid var(--line); }
 .msg.status { align-self: center; color: var(--muted); font-size: 16px; padding: 2px; }
-.msg .spoken { color: var(--ok); margin-top: 10px; font-style: italic; }
+.msg.worker { align-self: flex-start; background: #11241a; border: 1px solid #1f4a32; font-size: 18px; }
+.msg .label { font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ok); margin-bottom: 6px; }
 .text-form { display: flex; gap: 12px; padding-top: 16px; }
 .text-form input { flex: 1; font-size: 22px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .text-form button { padding: 0 26px; font-size: 20px; background: var(--accent); color: white; }
@@ -79,7 +92,7 @@ body[data-listening="true"] .talk { background: var(--listen); animation: pulse 
 .approval .yes { background: var(--ok); color: #06140b; }
 .approval .no { background: var(--line); color: var(--text); }
 
-.motion-warning { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--busy); color: #111; padding: 10px 18px; border-radius: 12px; font-size: 18px; }
+.motion-warning { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); background: var(--busy); color: #111; padding: 10px 18px; border-radius: 12px; font-size: 18px; }
 
 /* ---- login ---- */
 body.login { display: flex; align-items: center; justify-content: center; }

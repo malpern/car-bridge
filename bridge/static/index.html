@@ -6,7 +6,7 @@
   <title>Car Bridge</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body data-mode="drive" data-listening="false" data-busy="false">
+<body data-mode="drive" data-state="off" data-worker="idle">
   <header class="topbar">
     <div class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">Connecting…</span></div>
     <div class="mode-badge" id="mode-badge">DRIVE MODE</div>
@@ -17,13 +17,18 @@
     </div>
   </header>
 
-  <!-- DRIVE MODE: one big button, one short status line. No code, no reading. -->
+  <!-- DRIVE MODE: a conversation, not a control panel. Nothing to read. -->
   <main id="drive" class="drive">
-    <div class="big-status" id="big-status">Ready</div>
-    <button id="talk" class="talk" aria-label="Tap to talk">
-      <span class="talk-label" id="talk-label">Tap to talk</span>
+    <button id="start" class="start">Start co-driver</button>
+    <button id="orb" class="orb" aria-label="Tap to pause or resume listening" hidden>
+      <span class="orb-core" id="orb-core"></span>
     </button>
-    <div class="hint">Say “status”, “repeat”, or “stop” any time</div>
+    <div class="state-word" id="state-word"></div>
+    <div class="hint" id="hint">One tap when you get in. Then just talk.</div>
+    <div class="worker-strip" id="worker-strip" hidden>
+      <span class="worker-dot" id="worker-dot"></span>
+      <span>Claude Code</span><span class="sep">·</span><span id="worker-text">Idle</span>
+    </div>
   </main>
 
   <!-- PARKED MODE: review what happened. Hidden while the car is moving. -->
@@ -37,9 +42,9 @@
     <section id="tab-conversation" class="panel">
       <div id="conversation" class="conversation"></div>
       <form id="text-form" class="text-form">
-        <input id="text-input" placeholder="Type a request (parked only)" autocomplete="off">
+        <input id="text-input" placeholder="Type to your co-driver" autocomplete="off">
         <button type="submit">Send</button>
-        <button type="button" id="stop-btn" class="danger">Stop</button>
+        <button type="button" id="stop-btn" class="danger">Stop Claude Code</button>
       </form>
     </section>
 
