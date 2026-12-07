@@ -164,6 +164,7 @@ class ClaudeAgent:
                         "type": "reply",
                         "spoken": "Something went wrong. Details are on the parked screen.",
                         "full": f"Error: {errors}",
+                        "ok": False,
                     })
                     return
                 spoken, full = split_spoken(message.result or "")

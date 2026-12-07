@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "python-multipart>=0.0.9",
+    "qrcode>=7.4",  # the car's sign-in QR code; SVG output needs no image library
 ]
 
 [project.optional-dependencies]
@@ -14,7 +15,7 @@ claude = ["claude-agent-sdk>=0.2", "anthropic>=2.0"]
 # PyAV 19 removed the `metadata_errors` argument faster-whisper 1.2.1 passes to
 # av.open(), so every transcription fails. Drop the cap once faster-whisper fixes it.
 speech = ["faster-whisper>=1.0", "av<19"]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "pytest-xdist>=3", "pytest-randomly>=3"]
 
 [project.scripts]
 car-bridge = "bridge.app:main"
@@ -31,5 +32,7 @@ bridge = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Parallel and in random order, so tests that share state fail at once.
+addopts = "-n auto"
 asyncio_default_fixture_loop_scope = "function"
 

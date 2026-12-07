@@ -19,6 +19,17 @@ async def _git(worktree: Path, *args: str) -> str:
     return out.decode(errors="replace")
 
 
+async def summary(worktree: Path, since: float | None) -> dict:
+    """Branch, a one-line diff stat and the commits made since `since` (a Unix time)."""
+    branch = (await _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")).strip()
+    stat = (await _git(worktree, "diff", "HEAD", "--shortstat")).strip()
+    args = ["log", "--format=%s", "-n", "20"]
+    if since is not None:
+        args.append(f"--since=@{int(since)}")
+    commits = [line for line in (await _git(worktree, *args)).splitlines() if line.strip()]
+    return {"branch": branch, "uncommitted": stat, "commits": commits}
+
+
 async def changes(worktree: Path) -> dict:
     """Uncommitted changes plus this branch's recent commits."""
     branch = (await _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")).strip()

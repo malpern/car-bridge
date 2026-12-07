@@ -21,7 +21,7 @@ from typing import AsyncIterator, Literal, Protocol
 
 from .tools import TOOL_DEFS, CoDriverTools
 
-Kind = Literal["driver", "worker", "note"]
+Kind = Literal["driver", "worker", "note", "drive_start"]
 
 
 @dataclass
@@ -35,6 +35,8 @@ def render(item: Input) -> str:
         return f"Driver: {item.text}"
     if item.kind == "worker":
         return f"<worker_update>\n{item.text}\n</worker_update>"
+    if item.kind == "drive_start":
+        return f"<drive_start>\n{item.text}\n</drive_start>"
     return f"<note>{item.text}</note>"
 
 
@@ -71,6 +73,13 @@ Updates
 - A <note> is information from the system (for example, that you were interrupted and what the
   driver actually heard). Take it into account; don't mention notes themselves.
 - If you were interrupted, don't repeat yourself unless asked; respond to what they said.
+
+Starting a drive
+- A <drive_start> means the driver just got in and started you. It says what happened since
+  their last drive. Greet them in two or three short sentences: what finished (or failed), what
+  is waiting for them, and then one easy question about what to do next. If nothing happened,
+  just say hello and ask what they'd like to work on.
+- Don't list everything. Pick what matters most; they can ask for more.
 """.strip()
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -210,9 +219,22 @@ class ScriptedBrain:
             elif item.kind == "worker":
                 async for text in self._worker_update(item.text):
                     yield text
+            elif item.kind == "drive_start":
+                yield self._welcome(item.text)
             elif item.kind == "driver":
                 async for text in self._driver(item.text):
                     yield text
+
+    def _welcome(self, briefing: str) -> str:
+        done = len(re.findall(r"^- (finished|failed):", briefing, re.M))
+        waiting = re.search(r"Waiting for approval: (\d+)", briefing)
+        parts = ["Welcome back."]
+        if done:
+            parts.append(f"Claude Code finished {done} task{'s' if done != 1 else ''} since your last drive.")
+        if waiting:
+            parts.append(f"{waiting.group(1)} thing{'s' if waiting.group(1) != '1' else ''} wait for your approval when you park.")
+        parts.append("What would you like to work on?")
+        return " ".join(parts) + " "
 
     async def _worker_update(self, text: str) -> AsyncIterator[str]:
         if text.startswith("Needs approval"):

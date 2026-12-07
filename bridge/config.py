@@ -52,6 +52,8 @@ class Config:
     # Let builds and tests run without your approval. They run code Claude can
     # edit, so a test can do anything this Mac account can. Off by default.
     unattended_builds: bool = False
+    # Where sign-ins and the drive diary are kept. None keeps them in memory only (tests, demos).
+    state_dir: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -78,4 +80,5 @@ class Config:
             elevenlabs_model=os.environ.get("CAR_BRIDGE_ELEVENLABS_MODEL", "") or "eleven_flash_v2_5",
             elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", ""),
             unattended_builds=_bool("CAR_BRIDGE_UNATTENDED_BUILDS", False),
+            state_dir=Path(os.environ.get("CAR_BRIDGE_STATE_DIR", "~/.local/state/car-bridge")).expanduser(),
         )

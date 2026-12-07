@@ -3,25 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Car Bridge – Log in</title>
+  <title>Car Bridge – Sign in</title>
   <meta name="theme-color" content="#191a21">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23282a36'/%3E%3Cpath d='M9 10l6 6-6 6' fill='none' stroke='%23bd93f9' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M17 22h7' stroke='%2350fa7b' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="login">
-  <form method="post" action="/login" class="login-card">
+  <div class="login-card">
     <div class="login-head">
       <span class="mark" aria-hidden="true"><span>&rsaquo;</span><span>_</span></span>
       <h1>car-bridge</h1>
     </div>
-    <p>Enter your access token. Do this while parked; it's remembered for 30 days.</p>
-    <input name="token" type="password" autocomplete="current-password" placeholder="Access token" required autofocus>
-    <button type="submit">Log in</button>
+
+    <!-- The car: scan with a phone that's already signed in. -->
+    <section id="pair" class="pair">
+      <p>Scan this with your phone to sign the car in. You'll stay signed in for 90 days.</p>
+      <div class="pair-row">
+        <img id="pair-qr" class="pair-qr" alt="QR code for signing in from your phone" hidden>
+        <div class="pair-side">
+          <div class="pair-label">check code</div>
+          <div class="pair-check" id="pair-check">····</div>
+          <div class="pair-status" id="pair-status">getting a code…</div>
+        </div>
+      </div>
+      <button type="button" class="link-button" id="use-token">Type the access token instead</button>
+    </section>
+
+    <!-- The phone (or a fallback on the car): the access token, which a password manager can fill. -->
+    <form method="post" action="/login" id="token-form" hidden>
+      <p id="token-intro">Enter your access token. You'll stay signed in for 90 days.</p>
+      <input name="token" type="password" autocomplete="current-password" placeholder="Access token" required>
+      <input name="next" type="hidden" id="next">
+      <button type="submit">Sign in</button>
+      <button type="button" class="link-button" id="use-pair">Sign in from your phone instead</button>
+    </form>
+
     <p class="error" id="error" hidden>That token didn't work. After several wrong tries, wait 10 minutes.</p>
     <p class="foot"><a href="/mic-test">Test this browser's microphone and speakers</a></p>
-  </form>
-  <script>
-    if (location.search.includes("error")) document.getElementById("error").hidden = false;
-  </script>
+  </div>
+  <script src="/static/login.js"></script>
 </body>
 </html>

@@ -49,12 +49,17 @@
   <!-- PARKED MODE: review what happened. Hidden while the car is moving. -->
   <main id="parked" class="parked">
     <nav class="tabs">
-      <button data-tab="conversation" class="tab active">Conversation</button>
+      <button data-tab="summary" class="tab active">This drive</button>
+      <button data-tab="conversation" class="tab">Conversation</button>
       <button data-tab="changes" class="tab">Changes</button>
       <button data-tab="approvals" class="tab">Approvals <span id="approvals-count"></span></button>
     </nav>
 
-    <section id="tab-conversation" class="panel">
+    <section id="tab-summary" class="panel">
+      <div id="summary" class="summary"></div>
+    </section>
+
+    <section id="tab-conversation" class="panel" hidden>
       <div id="conversation" class="conversation">
         <div class="empty-state" id="conv-empty">
           <div class="empty-title">Nothing yet</div>
