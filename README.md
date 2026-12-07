@@ -85,8 +85,14 @@ cp .env.example .env                         # fill in the token and worktree
 In `.env`, set `CAR_BRIDGE_BRAIN=claude` and `CAR_BRIDGE_AGENT=claude` for the real thing.
 
 - **Claude credentials:** run `ant auth login` (or set `ANTHROPIC_API_KEY`). Both the co-driver and the worker use it.
-- **A natural voice:** System Settings → Accessibility → Spoken Content → System voice → Manage
-  Voices, download a Premium voice, and set `CAR_BRIDGE_VOICE`. The default voice is robotic.
+- **A natural voice:** set `CAR_BRIDGE_TTS=elevenlabs` to speak with
+  [ElevenLabs](https://elevenlabs.io). It needs `ELEVENLABS_API_KEY`, either in the service's
+  environment or in a sops-encrypted dotenv file named by `CAR_BRIDGE_SECRETS_FILE`.
+  `CAR_BRIDGE_ELEVENLABS_VOICE` picks the voice (default "River"). If ElevenLabs fails (no
+  network, a bad key, a usage limit), that reply is spoken with the macOS voice instead.
+- **The macOS voice** (`CAR_BRIDGE_TTS=say`, also the fallback): System Settings →
+  Accessibility → Spoken Content → System voice → Manage Voices, download a Premium voice, and
+  set `CAR_BRIDGE_VOICE`. The default voice is robotic.
 - **Model:** the co-driver uses `claude-opus-5-5` at low effort, so replies stay quick. If replies
   feel slow, try `CAR_BRIDGE_CODRIVER_MODEL=claude-haiku-5-5`. Refusal fallbacks are switched on
   (`fallbacks: "default"`), so a rare policy refusal gets retried on another model instead of going silent.

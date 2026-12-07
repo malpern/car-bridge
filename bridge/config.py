@@ -10,7 +10,7 @@ properties. `frozen=True` makes the fields read-only, the same as `let`.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -42,6 +42,13 @@ class Config:
     voice: str = ""
     # Whisper model size for speech-to-text on the Mac ("base.en" is fast, "small.en" is better).
     whisper_model: str = "base.en"
+    # Speech out: "say" (macOS voice) or "elevenlabs" (natural; falls back to `say` on any error).
+    tts: str = "say"
+    # ElevenLabs voice id (default: "River", calm and conversational) and model.
+    elevenlabs_voice: str = "SAz9YHcvj6GT2YYXdXww"
+    elevenlabs_model: str = "eleven_flash_v2_5"
+    # Read from ELEVENLABS_API_KEY. repr=False keeps it out of logs and error messages.
+    elevenlabs_api_key: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -63,4 +70,8 @@ class Config:
             codriver_model=os.environ.get("CAR_BRIDGE_CODRIVER_MODEL", "claude-opus-5-5"),
             codriver_effort=os.environ.get("CAR_BRIDGE_CODRIVER_EFFORT", "low"),
             voice=os.environ.get("CAR_BRIDGE_VOICE", ""),
+            tts=os.environ.get("CAR_BRIDGE_TTS", "say"),
+            elevenlabs_voice=os.environ.get("CAR_BRIDGE_ELEVENLABS_VOICE", "") or "SAz9YHcvj6GT2YYXdXww",
+            elevenlabs_model=os.environ.get("CAR_BRIDGE_ELEVENLABS_MODEL", "") or "eleven_flash_v2_5",
+            elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", ""),
         )

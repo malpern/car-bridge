@@ -41,7 +41,7 @@ from .codriver.brain import ClaudeBrain, ScriptedBrain
 from .codriver.conductor import Conductor
 from .codriver.tools import CoDriverTools
 from .config import Config
-from .speech import FakeSpeechToText, SpeechToText, TextToSpeech
+from .speech import FakeSpeechToText, SpeechToText, make_text_to_speech
 from .worker import Worker
 
 STATIC = Path(__file__).parent / "static"
@@ -108,7 +108,9 @@ def create_app(cfg: Config) -> FastAPI:
     hub = EventHub()
     fake_lines = os.environ.get("CAR_BRIDGE_FAKE_STT")
     stt = FakeSpeechToText(fake_lines.split("|")) if fake_lines else SpeechToText(cfg.whisper_model)
-    tts = TextToSpeech(cfg.voice)
+    tts = make_text_to_speech(
+        cfg.tts, cfg.voice, cfg.elevenlabs_api_key, cfg.elevenlabs_voice, cfg.elevenlabs_model
+    )
     sessions: set[str] = set()
     failed_logins: list[float] = []
     approvals, worker, agent, conductor = build_codriver(cfg, hub.publish)
@@ -260,8 +262,8 @@ def create_app(cfg: Config) -> FastAPI:
     async def speak(text: str):
         if not tts.available:
             raise HTTPException(501, "No server voice; the browser will speak instead")
-        audio = await tts.synthesize(text)
-        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        audio, media_type = await tts.synthesize(text)
+        return Response(audio, media_type=media_type, headers={"Cache-Control": "no-store"})
 
     # ---- live events ---------------------------------------------------------
 
