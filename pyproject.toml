@@ -11,7 +11,9 @@ dependencies = [
 
 [project.optional-dependencies]
 claude = ["claude-agent-sdk>=0.2", "anthropic>=2.0"]
-speech = ["faster-whisper>=1.0"]
+# PyAV 19 removed the `metadata_errors` argument faster-whisper 1.2.1 passes to
+# av.open(), so every transcription fails. Drop the cap once faster-whisper fixes it.
+speech = ["faster-whisper>=1.0", "av<19"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
 
 [project.scripts]
