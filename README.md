@@ -93,8 +93,52 @@ In `.env`, set `CAR_BRIDGE_BRAIN=claude` and `CAR_BRIDGE_AGENT=claude` for the r
 
 ## Reaching the Mac from the car
 
-The Tesla browser can't run Tailscale, so the Mac needs a public HTTPS address. Cloudflare Tunnel
-is free and opens no ports on your router:
+The Tesla can't install apps, so its browser can't join your tailnet. The Mac needs an HTTPS
+address the car can reach. There are two good ways to get one. Neither opens a port on your
+router.
+
+| | Tailscale Funnel | Cloudflare Tunnel |
+|---|---|---|
+| Best if | You already use Tailscale | You want a second lock in front of the login |
+| You need | Tailscale on the Mac | A domain on Cloudflare |
+| Address | `https://<mac-name>.<tailnet>.ts.net` | `https://car.<your-domain>` |
+| Locks | The Car Bridge token | The token, plus Cloudflare Access (email PIN) |
+
+### Option 1: Tailscale Funnel
+
+Funnel publishes one port on the Mac at your tailnet's public HTTPS address. Tailscale handles
+the certificate.
+
+1. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), make sure
+   **MagicDNS** and **HTTPS Certificates** are on.
+2. On the Mac, with Car Bridge running on port 8787:
+
+   ```bash
+   tailscale funnel --bg 8787
+   tailscale funnel status          # shows the public https:// address
+   ```
+
+   The first time, the command prints a link to allow Funnel for this Mac in your tailnet
+   policy. Open it, approve, and run the command again. A new address can take a few minutes to
+   appear in public DNS.
+
+   If `tailscale` isn't found, turn on the command-line tool in the Tailscale app's settings,
+   or install it with `brew install tailscale`.
+3. In the car, open `https://<mac-name>.<tailnet>.ts.net/mic-test` first, then the main page.
+
+To stop publishing it:
+
+```bash
+tailscale funnel reset
+```
+
+**What to know:** a Funnel address is on the public internet. Anyone who finds it sees the
+login page, and the long `CAR_BRIDGE_TOKEN` is the only lock. Repeated wrong tokens lock
+*everyone* out for 10 minutes, so a stranger guessing can block you, but can't get in. If that
+trade-off bothers you, run Funnel only while you drive (`--bg` keeps it running; `reset` turns it
+off), or use Cloudflare below.
+
+### Option 2: Cloudflare Tunnel and Access
 
 ```bash
 brew install cloudflared
@@ -104,7 +148,13 @@ cloudflared tunnel route dns car-bridge car.<your-domain>
 cloudflared tunnel run --url http://127.0.0.1:8787 car-bridge
 ```
 
-Add a Cloudflare **Access** policy (one-time email PIN) in front of it as a second lock.
+Then add a Cloudflare **Access** policy (one-time email PIN) in front of it. Strangers never
+reach the Car Bridge login page at all.
+
+### Why not a phone hotspot with Tailscale?
+
+Devices on a phone's hotspot don't go through the phone's VPN, on iPhone or on Android. A travel
+router in the car that runs Tailscale could work, but it's another box to power and set up.
 
 ## Safety model
 
@@ -114,11 +164,11 @@ Add a Cloudflare **Access** policy (one-time email PIN) in front of it as a seco
 | Never push | `git push`, `rm -rf`, `sudo` and network tools are refused outright. |
 | Approval queue | Anything else not on the safe list waits for you, approved on screen when parked. |
 | Drive mode | Code is hidden while GPS shows motion, and the server refuses code views unless parked. |
-| Login | Long shared token, HttpOnly cookie, rate limiting; add Cloudflare Access for a second factor. |
+| Login | Long shared token, HttpOnly cookie, rate limiting. Cloudflare Access adds a second factor; Funnel has none, so the token is the only lock. |
 
 ## First drive: what to test (parked first!)
 
-Open `https://car.<your-domain>/mic-test` in the car first. It needs no login and sends nothing
+Open `/mic-test` on your address (Funnel or Cloudflare) in the car first. It needs no login and sends nothing
 to the Mac. It checks, one at a time, that the browser gives the page the microphone, runs the
 audio engine, plays sound, and reports location, then tells you whether Car Bridge will work there.
 If the microphone fails, use your phone's browser instead.
