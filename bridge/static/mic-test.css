@@ -1,39 +1,46 @@
-/* Mic test page. Builds on the variables in style.css. */
-body.mic-test { height: auto; min-height: 100%; padding: 32px 40px 60px; max-width: 1100px; margin: 0 auto; }
-.mic-test h1 { font-size: 40px; margin: 0 0 8px; }
-.mic-test header p { font-size: 20px; margin: 0 0 24px; }
-.mic-test a { color: var(--accent); }
+/* Mic test page. Builds on the Dracula variables in style.css. */
+body.mic-test { height: auto; min-height: 100%; padding: 40px 40px 64px; max-width: 1100px; margin: 0 auto; }
+.mic-test header { display: flex; flex-direction: column; gap: 10px; margin-bottom: 28px; }
+.mic-test .title-row { display: flex; align-items: center; gap: 16px; }
+.mic-test h1 { font-size: 34px; font-weight: 600; margin: 0; }
+.mic-test header p { font-size: var(--fs-small); margin: 0; }
 
-.verdict { font-size: 28px; font-weight: 700; padding: 22px 28px; border-radius: var(--radius); background: var(--panel); border: 2px solid var(--line); margin-bottom: 24px; }
-.verdict[data-state="pass"] { border-color: var(--ok); color: var(--ok); }
-.verdict[data-state="fail"] { border-color: var(--listen); color: var(--listen); }
-.verdict[data-state="warn"] { border-color: var(--busy); color: var(--busy); }
+.verdict { font-size: 24px; font-weight: 600; padding: 22px 28px; border-radius: var(--radius); background: var(--panel);
+  border: 1px solid var(--line); border-left: 4px solid var(--line); margin-bottom: 24px; }
+.verdict[data-state="pass"] { border-left-color: var(--green); color: var(--green); }
+.verdict[data-state="fail"] { border-left-color: var(--red); color: var(--red); }
+.verdict[data-state="warn"] { border-left-color: var(--orange); color: var(--orange); }
 
-.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
-.check { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 26px; }
+.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.check { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 26px; transition: border-color 0.2s var(--ease); }
+.check[data-state="running"] { border-color: rgba(189, 147, 249, 0.55); }
 .check-head { display: flex; align-items: center; gap: 16px; }
-.check h2 { font-size: 26px; margin: 0; flex: 1; }
-.check .detail { font-size: 20px; margin: 12px 0 0; line-height: 1.4; }
+.check h2 { font-size: 24px; font-weight: 600; margin: 0; flex: 1; }
+.check .detail { font-size: 19px; margin: 12px 0 0; line-height: 1.5; color: var(--muted); }
 .check .stats { font-size: 17px; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
 
-button.primary { background: var(--accent); color: white; font-size: 20px; font-weight: 600; padding: 16px 26px; min-width: 220px; }
-button.primary:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: var(--purple); color: var(--ink); font-size: 19px; padding: 14px 24px; min-width: 230px; }
+button.primary:disabled { opacity: 0.35; cursor: default; }
 
-.pill { flex: none; width: 92px; text-align: center; font-size: 15px; font-weight: 800; letter-spacing: 0.1em; padding: 8px 0; border-radius: 999px; background: var(--line); color: var(--muted); }
+/* Status pill: its text comes from CSS so the states stay in one place. */
+.pill { flex: none; width: 96px; text-align: center; font-size: 15px; font-weight: 700; letter-spacing: 0.1em; padding: 7px 0;
+  border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
 .pill::after { content: "—"; }
-.check[data-state="running"] .pill { background: var(--accent); color: white; }
+.check[data-state="running"] .pill { color: var(--purple); border-color: rgba(189, 147, 249, 0.6); }
 .check[data-state="running"] .pill::after { content: "…"; }
-.check[data-state="pass"] .pill { background: var(--ok); color: #06140c; }
+.check[data-state="pass"] .pill { background: rgba(80, 250, 123, 0.14); border-color: rgba(80, 250, 123, 0.55); color: var(--green); }
 .check[data-state="pass"] .pill::after { content: "PASS"; }
-.check[data-state="fail"] .pill { background: var(--listen); color: white; }
+.check[data-state="fail"] .pill { background: rgba(255, 85, 85, 0.14); border-color: rgba(255, 85, 85, 0.6); color: var(--red); }
 .check[data-state="fail"] .pill::after { content: "FAIL"; }
-.check[data-state="warn"] .pill { background: var(--busy); color: #111; }
+.check[data-state="warn"] .pill { background: rgba(255, 184, 108, 0.14); border-color: rgba(255, 184, 108, 0.55); color: var(--orange); }
 .check[data-state="warn"] .pill::after { content: "CHECK"; }
 
-.meter { position: relative; height: 28px; margin-top: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
-#meter-fill { height: 100%; width: 0%; background: var(--ok); transition: width 60ms linear; }
-#meter-threshold { position: absolute; top: 0; bottom: 0; width: 3px; left: 0; background: var(--busy); }
+.meter { position: relative; height: 18px; margin-top: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+#meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--green), #b9fdc9); transition: width 60ms linear; }
+#meter-threshold { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: var(--orange); }
 
-.answer { display: flex; align-items: center; gap: 14px; margin-top: 14px; font-size: 20px; }
+.answer { display: flex; align-items: center; gap: 14px; margin-top: 14px; font-size: 19px; }
+.answer .secondary { padding: 10px 22px; font-size: 19px; }
 
-.mic-test footer { margin-top: 32px; font-size: 15px; word-break: break-word; }
+.mic-test footer { margin-top: 32px; font-size: 16px; word-break: break-word; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.mic-test footer p { margin: 0; }

@@ -27,6 +27,7 @@ const isMoving = () => state.speedMps !== null && state.speedMps > MOVING_MPS;
 
 function updateMode() {
   if (isMoving()) state.manualParked = false;
+  document.body.dataset.moving = isMoving() ? "yes" : "no";
   const next = state.manualParked ? "parked" : "drive";
   if (next !== state.mode) {
     state.mode = next;
@@ -57,6 +58,13 @@ $("parked-btn").onclick = () => {
   updateMode();
 };
 $("drive-btn").onclick = () => { state.manualParked = false; updateMode(); };
+// The "waiting" badge takes you straight to Approvals, if you're stopped.
+$("pending-badge").onclick = () => {
+  if (isMoving()) return;
+  state.manualParked = true;
+  updateMode();
+  openTab("approvals");
+};
 
 async function api(path, options = {}) {
   const headers = { "X-Car-Mode": state.mode, ...(options.headers || {}) };
@@ -85,7 +93,7 @@ function connect() {
 
 function setConn(on) {
   $("conn-dot").classList.toggle("on", on);
-  $("conn-text").textContent = on ? "Mac Mini connected" : "Reconnecting…";
+  $("conn-text").textContent = on ? "mac mini" : "reconnecting…";
 }
 
 setInterval(() => { if (socket && socket.readyState === 1) socket.send("ping"); }, 25000);
@@ -500,6 +508,8 @@ function addMessage(kind, text, follow = false) {
     el.appendChild(body);
   }
   const box = $("conversation");
+  const empty = $("conv-empty");
+  if (empty) empty.remove();
   // Only follow new messages if you're already at the bottom, so reading
   // something further up isn't yanked away.
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -613,6 +623,20 @@ function renderMarkdown(text) {
   return frag;
 }
 
+// Code that may wrap, but only between words: never after the hyphen in "--flag"
+// or "rev-list". Each word is a no-wrap span; the spaces stay plain text.
+function setCodeWords(el, text) {
+  el.textContent = "";
+  for (const piece of text.split(/(\s+)/)) {
+    if (!piece) continue;
+    if (/^\s+$/.test(piece)) { el.appendChild(document.createTextNode(piece)); continue; }
+    const w = document.createElement("span");
+    w.className = "word";
+    w.textContent = piece;
+    el.appendChild(w);
+  }
+}
+
 function appendInline(parent, text) {
   for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)) {
     if (!part) continue;
@@ -620,12 +644,8 @@ function appendInline(parent, text) {
       const code = document.createElement("code");
       const raw = part.slice(1, -1);
       if (raw.length > 36) {
-        // Long code may wrap, but only between words, never after a hyphen in "--flag".
         code.className = "long";
-        raw.split(/( +)/).forEach((piece) => {
-          if (/^ +$/.test(piece)) code.appendChild(document.createTextNode(piece));
-          else if (piece) { const w = document.createElement("span"); w.className = "word"; w.textContent = piece; code.appendChild(w); }
-        });
+        setCodeWords(code, raw);
       } else {
         code.textContent = raw;
       }
@@ -641,15 +661,14 @@ function appendInline(parent, text) {
   }
 }
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.onclick = () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
-    document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${tab.dataset.tab}`));
-    if (tab.dataset.tab === "conversation") requestAnimationFrame(scrollToNewest);
-    if (tab.dataset.tab === "changes") loadChanges();
-    if (tab.dataset.tab === "approvals") refreshApprovals();
-  };
-});
+function openTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${name}`));
+  if (name === "conversation") requestAnimationFrame(scrollToNewest);
+  if (name === "changes") loadChanges();
+  if (name === "approvals") refreshApprovals();
+}
+document.querySelectorAll(".tab").forEach((tab) => { tab.onclick = () => openTab(tab.dataset.tab); });
 
 $("text-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -674,7 +693,7 @@ async function loadChanges() {
   const data = await resp.json();
   $("branch").textContent = data.branch;
   const lines = data.stat.trim().split("\n");
-  $("stat-summary").textContent = lines[lines.length - 1] || "No changes";
+  $("stat-summary").textContent = lines[lines.length - 1] || "no uncommitted changes";
   $("log").textContent = data.log;
   for (const line of data.patch.split("\n")) {
     const span = document.createElement("span");
@@ -697,17 +716,27 @@ function renderApprovals(items) {
   const count = items.length;
   $("pending-badge").hidden = count === 0;
   $("pending-badge").textContent = `${count} waiting`;
+  $("pending-badge").title = "Show approvals";
   $("approvals-count").textContent = count ? `(${count})` : "";
   const box = $("approvals");
   box.textContent = "";
-  if (!count) { const e = document.createElement("p"); e.className = "empty"; e.textContent = "Nothing waiting."; box.appendChild(e); return; }
+  if (!count) {
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    const t = document.createElement("div");
+    t.className = "empty-title";
+    t.textContent = "Nothing waiting";
+    e.append(t, "Anything Claude Code holds back for you shows up here.");
+    box.appendChild(e);
+    return;
+  }
   for (const item of items) {
     const card = document.createElement("div");
     card.className = "approval";
     const title = document.createElement("strong");
     title.textContent = item.summary;
     const code = document.createElement("code");
-    code.textContent = item.detail;
+    setCodeWords(code, item.detail);
     const yes = document.createElement("button");
     yes.className = "yes";
     yes.textContent = "Approve & run";
