@@ -568,7 +568,17 @@ function appendInline(parent, text) {
     if (!part) continue;
     if (part.startsWith("`") && part.endsWith("`") && part.length > 1) {
       const code = document.createElement("code");
-      code.textContent = part.slice(1, -1);
+      const raw = part.slice(1, -1);
+      if (raw.length > 36) {
+        // Long code may wrap, but only between words, never after a hyphen in "--flag".
+        code.className = "long";
+        raw.split(/( +)/).forEach((piece) => {
+          if (/^ +$/.test(piece)) code.appendChild(document.createTextNode(piece));
+          else if (piece) { const w = document.createElement("span"); w.className = "word"; w.textContent = piece; code.appendChild(w); }
+        });
+      } else {
+        code.textContent = raw;
+      }
       parent.appendChild(code);
     } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       const b = document.createElement("strong");
