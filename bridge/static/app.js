@@ -428,26 +428,164 @@ function chime(freq = 740) {
 // ---------------------------------------------------------------------------
 // 5. Parked views. Everything uses textContent, never innerHTML.
 // ---------------------------------------------------------------------------
-function addMessage(kind, text) {
+const LABELS = { claude: "Co-driver", worker: "Claude Code" };
+
+function addMessage(kind, text, follow = false) {
   if (!text) return;
   const el = document.createElement("div");
   el.className = `msg ${kind}`;
-  if (kind === "worker") {
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = "Claude Code";
-    el.appendChild(label);
+  if (kind === "status") {
+    el.appendChild(taskLine(text));
+  } else {
+    if (LABELS[kind]) {
+      const label = document.createElement("div");
+      label.className = "label";
+      label.textContent = LABELS[kind];
+      el.appendChild(label);
+    }
+    const body = document.createElement("div");
+    body.className = "body";
+    if (kind === "you") body.textContent = text;
+    else { body.classList.add("md"); body.appendChild(renderMarkdown(text)); }
+    el.appendChild(body);
   }
-  el.appendChild(document.createTextNode(text));
   const box = $("conversation");
+  // Only follow new messages if you're already at the bottom, so reading
+  // something further up isn't yanked away.
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.appendChild(el);
-  box.scrollTop = box.scrollHeight;
+  if (atBottom || follow) box.scrollTop = box.scrollHeight;
+}
+
+// "Claude Code started: <long task>" as one short line; tap to see all of it.
+function taskLine(text) {
+  const prefix = "Claude Code started: ";
+  const task = text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  const what = document.createElement("span");
+  what.className = "what";
+  what.textContent = text.startsWith(prefix) ? "Sent to Claude Code" : "Note";
+  const body = document.createElement("span");
+  body.className = "task";
+  body.textContent = task;
+  summary.append(what, body);
+  details.appendChild(summary);
+  return details;
+}
+
+// A small, safe Markdown renderer: paragraphs, headings, lists, tables, code,
+// **bold** and `code`. It builds DOM nodes with textContent, never innerHTML.
+function renderMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const lines = text.replace(/\r/g, "").split("\n");
+  const LIST = /^\s*([-*•]|\d+[.)])\s+(.*)$/;
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isRule = (l) => /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{0,}:?\s*\|?\s*$/.test(l);
+  const blockStart = (l, next) =>
+    /^\s*```/.test(l) || /^#{1,6}\s/.test(l) || LIST.test(l) || (isRow(l) && next !== undefined && isRule(next));
+  const node = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+
+    if (/^\s*```/.test(line)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      const pre = node("pre");
+      pre.textContent = buf.join("\n");
+      frag.appendChild(pre);
+      continue;
+    }
+
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      const h = node("div", "md-h");
+      appendInline(h, heading[1]);
+      frag.appendChild(h);
+      i++;
+      continue;
+    }
+
+    if (isRow(line) && i + 1 < lines.length && isRule(lines[i + 1])) {
+      const wrap = node("div", "table-wrap");
+      const table = node("table");
+      const head = node("tr");
+      for (const c of cells(line)) { const th = node("th"); appendInline(th, c); head.appendChild(th); }
+      table.appendChild(head);
+      i += 2;
+      while (i < lines.length && isRow(lines[i])) {
+        const tr = node("tr");
+        for (const c of cells(lines[i])) { const td = node("td"); appendInline(td, c); tr.appendChild(td); }
+        table.appendChild(tr);
+        i++;
+      }
+      wrap.appendChild(table);
+      frag.appendChild(wrap);
+      continue;
+    }
+
+    const item = line.match(LIST);
+    if (item) {
+      const ordered = /\d/.test(item[1]);
+      const list = node(ordered ? "ol" : "ul");
+      while (i < lines.length) {
+        const m = lines[i].match(LIST);
+        if (m && /\d/.test(m[1]) === ordered) {
+          const li = node("li");
+          li.dataset.text = m[2];
+          list.appendChild(li);
+          i++;
+        } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && list.lastChild) {
+          list.lastChild.dataset.text += " " + lines[i].trim(); // wrapped item
+          i++;
+        } else break;
+      }
+      for (const li of list.children) { appendInline(li, li.dataset.text); delete li.dataset.text; }
+      frag.appendChild(list);
+      continue;
+    }
+
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !(para.length && blockStart(lines[i], lines[i + 1]))) {
+      para.push(lines[i].trim());
+      i++;
+    }
+    const p = node("p");
+    appendInline(p, para.join(" "));
+    frag.appendChild(p);
+  }
+  return frag;
+}
+
+function appendInline(parent, text) {
+  for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)) {
+    if (!part) continue;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 1) {
+      const code = document.createElement("code");
+      code.textContent = part.slice(1, -1);
+      parent.appendChild(code);
+    } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      const b = document.createElement("strong");
+      b.textContent = part.slice(2, -2);
+      parent.appendChild(b);
+    } else {
+      // Plain links "[text](url)" read as just their text in the car.
+      parent.appendChild(document.createTextNode(part.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")));
+    }
+  }
 }
 
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.onclick = () => {
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
     document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${tab.dataset.tab}`));
+    if (tab.dataset.tab === "conversation") requestAnimationFrame(scrollToNewest);
     if (tab.dataset.tab === "changes") loadChanges();
     if (tab.dataset.tab === "approvals") refreshApprovals();
   };
@@ -464,7 +602,8 @@ $("text-form").onsubmit = async (e) => {
 $("stop-btn").onclick = () => api("/api/interrupt", { method: "POST" });
 $("refresh-changes").onclick = () => loadChanges();
 
-function loadParkedViews() { loadChanges(); refreshApprovals(); }
+function scrollToNewest() { const box = $("conversation"); box.scrollTop = box.scrollHeight; }
+function loadParkedViews() { requestAnimationFrame(scrollToNewest); loadChanges(); refreshApprovals(); }
 
 async function loadChanges() {
   if (state.mode !== "parked") return;
@@ -501,7 +640,7 @@ function renderApprovals(items) {
   $("approvals-count").textContent = count ? `(${count})` : "";
   const box = $("approvals");
   box.textContent = "";
-  if (!count) { box.textContent = "Nothing waiting."; return; }
+  if (!count) { const e = document.createElement("p"); e.className = "empty"; e.textContent = "Nothing waiting."; box.appendChild(e); return; }
   for (const item of items) {
     const card = document.createElement("div");
     card.className = "approval";
@@ -536,9 +675,9 @@ async function decide(id, approve) {
   state.codriver = data.codriver_state;
   setWorker(data.worker_busy ? "busy" : "idle", data.worker_status);
   for (const event of data.history) {
-    if (event.type === "transcript") addMessage(event.who === "driver" ? "you" : "claude", event.text);
-    if (event.type === "worker_started") addMessage("status", `Claude Code started: ${event.task}`);
-    if (event.type === "worker_done") addMessage("worker", event.full);
+    if (event.type === "transcript") addMessage(event.who === "driver" ? "you" : "claude", event.text, true);
+    if (event.type === "worker_started") addMessage("status", `Claude Code started: ${event.task}`, true);
+    if (event.type === "worker_done") addMessage("worker", event.full, true);
   }
   renderApprovals(data.approvals);
   renderState();
