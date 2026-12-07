@@ -43,6 +43,19 @@ Two roles:
 6. **Speech starts fast.** Replies stream sentence by sentence; the first plays while the rest is
    being written.
 
+### Starting and ending a drive
+
+- **Welcome back.** When you tap **Start co-driver**, it tells you what finished, failed or is
+  waiting for approval since your last drive, then asks what you'd like to work on. Reloading the
+  page within 15 minutes counts as the same drive, so you don't hear it twice.
+- **Parked summary.** Switch to **Parked** and the **This drive** tab lists each Claude Code task
+  from this drive (✓ or ✗ with its spoken result), anything waiting for you, and the changes on
+  the branch (uncommitted files and commits).
+- **Sound cues**, so you don't need to look: a rising chime when a task is done, a low tone when one
+  fails, a double tone when something needs approval, a soft tick every 10 seconds while Claude Code
+  is working quietly, and a falling or rising tone when the connection drops (after 4 seconds) or
+  comes back. The voice detector ignores the car's own cues.
+
 ## Try it without a car
 
 **Scripted drive** (no microphone, no API calls, runs in seconds):
@@ -99,6 +112,10 @@ In `.env`, set `CAR_BRIDGE_BRAIN=claude` and `CAR_BRIDGE_AGENT=claude` for the r
 - **The macOS voice** (`CAR_BRIDGE_TTS=say`, also the fallback): System Settings →
   Accessibility → Spoken Content → System voice → Manage Voices, download a Premium voice, and
   set `CAR_BRIDGE_VOICE`. The default voice is robotic.
+- **State folder:** sign-in keys and the drive journal are kept in `~/.local/state/car-bridge`
+  (set `CAR_BRIDGE_STATE_DIR` to move it). `session-key` (mode 600) signs the 90-day sign-in
+  cookies; delete it, or change the access token, to sign every device out. `journal.jsonl`
+  (mode 600) records drive starts and finished tasks for "welcome back" and the summary.
 - **Model:** the co-driver uses `claude-opus-5-5` at low effort, so replies stay quick. If replies
   feel slow, try `CAR_BRIDGE_CODRIVER_MODEL=claude-haiku-5-5`. Refusal fallbacks are switched on
   (`fallbacks: "default"`), so a rare policy refusal gets retried on another model instead of going silent.
@@ -176,7 +193,8 @@ router in the car that runs Tailscale could work, but it's another box to power 
 | Never push | `git push`, `rm -rf`, `sudo` and network tools are refused outright. |
 | Approval queue | Anything else not on the safe list waits for you, approved on screen when parked. |
 | Drive mode | Code is hidden while GPS shows motion, and the server refuses code views unless parked. |
-| Login | Long shared token, HttpOnly cookie, rate limiting. Cloudflare Access adds a second factor; Funnel has none, so the token is the only lock. |
+| Login | Long shared token, HttpOnly signed cookie (90 days), rate limiting. Cloudflare Access adds a second factor; Funnel has none, so the token is the only lock. |
+| Phone pairing | The car shows a QR code and a 4-digit check code. Only a phone that is already signed in can approve it, the codes must match, and each code expires in 5 minutes and works once. |
 
 ## First drive: what to test (parked first!)
 
@@ -185,6 +203,10 @@ to the Mac. It checks, one at a time, that the browser gives the page the microp
 audio engine, plays sound, and reports location, then tells you whether Car Bridge will work there.
 If the microphone fails, use your phone's browser instead.
 
+**Signing the car in.** The car's sign-in page shows a QR code. Scan it with your phone: if the phone
+isn't signed in yet, it asks once for the access token (your password manager can fill it), then shows
+a 4-digit code. Check it matches the car's and tap **Sign in the car**. The car stays signed in for
+90 days, renewed each time you use it. **Type the access token instead** is still there as a fallback.
 
 - [ ] Tap **Start co-driver**: the browser asks for the microphone, and you hear a chime.
 - [ ] Say something: the orb grows while you talk, turns amber while thinking, and you hear a reply through the car speakers.
@@ -197,7 +219,7 @@ If the microphone fails, use your phone's browser instead.
 ## Development
 
 ```bash
-pytest       # 29 tests: conductor timing, Claude brain history, server, permissions
+pytest       # 69 tests, run in parallel and random order (pytest-xdist, pytest-randomly)
 ```
 
 Dev helpers: `CAR_BRIDGE_FAKE_STT="line one|line two"` replaces speech recognition with scripted
@@ -211,6 +233,8 @@ lines, and opening `/?silent` replaces speech output with silent, correctly time
 | `bridge/worker.py` | Runs Claude Code tasks in the background and reports events |
 | `bridge/agent.py` | `ClaudeAgent` (Claude Agent SDK) and `FakeAgent` |
 | `bridge/policy.py`, `approvals.py` | What Claude Code may do unattended; the parked approval queue |
+| `bridge/sessions.py` | Signed 90-day sign-in cookies and phone pairing |
+| `bridge/journal.py` | The drive journal behind "welcome back" and the parked summary |
 | `bridge/sim.py`, `scripts/simulate_drive.py` | Scripted drives |
 | `bridge/static/` | The car UI: open-mic voice detection, sentence playback, parked views |
 

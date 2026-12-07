@@ -33,7 +33,7 @@ function updateMode() {
     state.mode = next;
     document.body.dataset.mode = next;
     $("mode-badge").textContent = next === "parked" ? "PARKED" : "DRIVE MODE";
-    if (next === "parked") loadParkedViews();
+    if (next === "parked") { openTab("summary"); loadParkedViews(); }
   }
 }
 
@@ -86,8 +86,8 @@ let retryMs = 1000;
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${proto}://${location.host}/ws`);
-  socket.onopen = () => { retryMs = 1000; setConn(true); };
-  socket.onclose = () => { setConn(false); setTimeout(connect, retryMs); retryMs = Math.min(retryMs * 2, 15000); };
+  socket.onopen = () => { retryMs = 1000; setConn(true); connectionBack(); };
+  socket.onclose = () => { setConn(false); connectionLost(); setTimeout(connect, retryMs); retryMs = Math.min(retryMs * 2, 15000); };
   socket.onmessage = (msg) => handleEvent(JSON.parse(msg.data));
 }
 
@@ -115,8 +115,10 @@ function handleEvent(event) {
     case "worker_done":
       setWorker("idle", "Done");
       addMessage("worker", event.full);
+      playCue(event.ok === false ? "failed" : "done");
       break;
-    case "approval": case "approval_resolved": refreshApprovals(); break;
+    case "approval": playCue("approval"); refreshApprovals(); break;
+    case "approval_resolved": refreshApprovals(); break;
   }
 }
 
@@ -229,6 +231,7 @@ async function startCoDriver() {
   $("worker-strip").hidden = false;
   chime(880);
   renderState();
+  postJSON("/api/drive/start", {}); // "welcome back": the co-driver says where things stand
 }
 
 function onSamples(samples) {
@@ -255,6 +258,8 @@ function onFrame(frame) {
   if (state.paused) return;
   const rms = Math.sqrt(frame.reduce((s, x) => s + x * x, 0) / frame.length);
   pushLevel(rms);
+  // Our own sound cues are not the driver talking.
+  if (!vad.inSpeech && performance.now() < cueQuietUntil) return;
   // Be harder to trigger while we're talking, in case the car speakers leak into the mic.
   const factor = player.active() ? 4.5 : 3.0;
   const threshold = Math.max(0.012, vad.noiseFloor * factor);
@@ -483,6 +488,61 @@ function chime(freq = 740) {
   } catch (_) { /* audio not allowed yet */ }
 }
 
+// Sound cues: you know what Claude Code is doing without looking or listening
+// to words. Quiet, short, and only once the co-driver is on.
+const CUES = {
+  done:     { wave: "sine",     gain: 0.12, notes: [[660, 0, 0.14], [880, 0.13, 0.22]] },
+  failed:   { wave: "triangle", gain: 0.14, notes: [[440, 0, 0.18], [311, 0.17, 0.3]] },
+  approval: { wave: "sine",     gain: 0.10, notes: [[740, 0, 0.1], [740, 0.16, 0.12]] },
+  lost:     { wave: "triangle", gain: 0.12, notes: [[262, 0, 0.4]] },
+  back:     { wave: "sine",     gain: 0.10, notes: [[523, 0, 0.1], [784, 0.09, 0.16]] },
+  tick:     { wave: "sine",     gain: 0.035, notes: [[1320, 0, 0.035]] },
+};
+let cueQuietUntil = 0;
+
+function playCue(name) {
+  const cue = CUES[name];
+  if (!cue || !audioCtx || !state.running) return;
+  const t0 = audioCtx.currentTime + 0.02;
+  let end = 0;
+  for (const [freq, at, dur] of cue.notes) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = cue.wave;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t0 + at);
+    gain.gain.exponentialRampToValueAtTime(cue.gain, t0 + at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0 + at);
+    osc.stop(t0 + at + dur + 0.02);
+    end = Math.max(end, at + dur);
+  }
+  cueQuietUntil = performance.now() + end * 1000 + 200;
+}
+
+// A soft tick every 10 s while Claude Code works and nobody is talking, so
+// silence never leaves you wondering whether it stalled.
+setInterval(() => {
+  const quiet = state.codriver === "idle" && !vad.inSpeech && !player.active();
+  if (document.body.dataset.worker === "busy" && quiet && !state.paused) playCue("tick");
+}, 10000);
+
+// Connection: a low tone if the Mac is unreachable for 4 s (a dead zone), and a
+// bright one when it's back. Short blips stay silent.
+let lostTimer = null;
+let lostCuePlayed = false;
+function connectionLost() {
+  if (lostTimer || lostCuePlayed) return;
+  lostTimer = setTimeout(() => { lostTimer = null; lostCuePlayed = true; playCue("lost"); }, 4000);
+}
+function connectionBack() {
+  clearTimeout(lostTimer);
+  lostTimer = null;
+  if (lostCuePlayed) playCue("back");
+  lostCuePlayed = false;
+}
+
 // ---------------------------------------------------------------------------
 // 5. Parked views. Everything uses textContent, never innerHTML.
 // ---------------------------------------------------------------------------
@@ -667,6 +727,7 @@ function openTab(name) {
   if (name === "conversation") requestAnimationFrame(scrollToNewest);
   if (name === "changes") loadChanges();
   if (name === "approvals") refreshApprovals();
+  if (name === "summary") loadSummary();
 }
 document.querySelectorAll(".tab").forEach((tab) => { tab.onclick = () => openTab(tab.dataset.tab); });
 
@@ -682,7 +743,76 @@ $("stop-btn").onclick = () => api("/api/interrupt", { method: "POST" });
 $("refresh-changes").onclick = () => loadChanges();
 
 function scrollToNewest() { const box = $("conversation"); box.scrollTop = box.scrollHeight; }
-function loadParkedViews() { requestAnimationFrame(scrollToNewest); loadChanges(); refreshApprovals(); }
+function loadParkedViews() { requestAnimationFrame(scrollToNewest); loadSummary(); loadChanges(); refreshApprovals(); }
+
+// "This drive": what happened since you started the co-driver, first thing when you park.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function minutesText(seconds) {
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+async function loadSummary() {
+  if (state.mode !== "parked") return;
+  const resp = await api("/api/drive/summary");
+  if (!resp.ok) return;
+  const data = await resp.json();
+  const box = $("summary");
+  box.textContent = "";
+
+  const head = el("div");
+  head.append(el("h2", "", "This drive"));
+  head.append(el("div", "sum-sub", data.started_at
+    ? `Started ${minutesText(data.now - data.started_at)} ago`
+    : "Start the co-driver in drive mode, and what happens shows up here."));
+  box.appendChild(head);
+
+  const work = el("div", "sum-card");
+  work.append(el("div", "label", "Claude Code"));
+  if (data.worker_busy) work.append(el("div", "", `Still working on: ${data.worker_task.slice(0, 240)}`));
+  for (const t of data.tasks) {
+    const row = el("div", "sum-task");
+    row.append(el("span", t.ok ? "mark-ok" : "mark-fail", t.ok ? "✓" : "✗"));
+    const what = el("div", "what", t.task.length > 200 ? t.task.slice(0, 198) + "…" : t.task);
+    if (t.spoken) what.append(el("span", "said", t.spoken));
+    row.append(what);
+    work.append(row);
+  }
+  if (!data.worker_busy && !data.tasks.length) work.append(el("div", "muted", "No tasks this drive."));
+  box.appendChild(work);
+
+  if (data.approvals.length) {
+    const wait = el("div", "sum-card waiting");
+    wait.append(el("div", "label", "Waiting for you"));
+    for (const a of data.approvals.slice(0, 5)) wait.append(el("div", "", a.summary));
+    const go = el("button", "", `Review ${data.approvals.length} approval${data.approvals.length === 1 ? "" : "s"}`);
+    go.onclick = () => openTab("approvals");
+    wait.append(go);
+    box.appendChild(wait);
+  }
+
+  if (data.git) {
+    const ch = el("div", "sum-card changes");
+    ch.append(el("div", "label", `Changes on ${data.git.branch}`));
+    ch.append(el("div", "", data.git.uncommitted ? `Uncommitted: ${data.git.uncommitted}` : "Nothing uncommitted."));
+    if (data.git.commits.length) {
+      const list = el("ul", "sum-commits");
+      for (const c of data.git.commits.slice(0, 8)) list.append(el("li", "", c));
+      ch.append(el("div", "muted", `${data.git.commits.length} commit${data.git.commits.length === 1 ? "" : "s"} this drive`), list);
+    }
+    const see = el("button", "", "See the diff");
+    see.onclick = () => openTab("changes");
+    ch.append(see);
+    box.appendChild(ch);
+  }
+}
 
 async function loadChanges() {
   if (state.mode !== "parked") return;

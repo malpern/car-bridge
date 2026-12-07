@@ -48,7 +48,7 @@ def wait_for(predicate, timeout=10.0):
 def test_api_requires_login(client):
     assert client.get("/api/state").status_code == 401
     assert client.post("/api/text", json={"text": "hi"}).status_code == 401
-    assert "Log in" in client.get("/").text
+    assert "Sign in" in client.get("/").text
 
 
 def test_wrong_token_is_rejected(client):

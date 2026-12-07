@@ -90,6 +90,7 @@ class Worker:
                 "task": self.task_text,
                 "spoken": event.get("spoken", ""),
                 "full": event.get("full", ""),
+                "ok": event.get("ok", True),
             })
         elif kind == "approval":
             await self._emit(event)
@@ -111,6 +112,7 @@ class Worker:
                 "type": "reply",
                 "spoken": "Claude Code hit an error.",
                 "full": f"Error: {exc!r}",
+                "ok": False,
             })
         finally:
             self.busy = False

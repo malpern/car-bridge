@@ -71,6 +71,7 @@ class Conductor:
         self.clock = clock
 
         self.user_inbox: list[str] = []
+        self.briefings: list[str] = []  # "welcome back" at the start of a drive
         self.worker_inbox: list[str] = []
         self.notes: list[str] = []
 
@@ -130,6 +131,11 @@ class Conductor:
             await self._set_state("idle")
             self._wake.set()
 
+    async def on_drive_start(self, briefing: str) -> None:
+        """The driver started the co-driver for a new drive: say hello and where things stand."""
+        self.briefings.append(briefing)
+        self._wake.set()
+
     # ---- inputs from the worker ---------------------------------------------
 
     async def on_worker_event(self, event: dict) -> None:
@@ -160,11 +166,12 @@ class Conductor:
                 continue
             if self.user_speaking_since is not None:
                 continue
-            if self.user_inbox:
+            if self.user_inbox or self.briefings:
                 inputs = [Input("note", n) for n in self.notes]
+                inputs += [Input("drive_start", b) for b in self.briefings]
                 inputs += [Input("driver", t) for t in self.user_inbox]
                 inputs += [Input("worker", w) for w in self.worker_inbox]  # mention if relevant
-                self.notes, self.user_inbox, self.worker_inbox = [], [], []
+                self.notes, self.user_inbox, self.worker_inbox, self.briefings = [], [], [], []
                 self._gen = asyncio.create_task(self._speak(inputs))
             elif self.worker_inbox and self._good_moment():
                 inputs = [Input("note", n) for n in self.notes]

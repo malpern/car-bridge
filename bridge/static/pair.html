@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Bridge – Sign in the car</title>
+  <meta name="theme-color" content="#191a21">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <div class="login-card">
+    <div class="login-head">
+      <span class="mark" aria-hidden="true"><span>&rsaquo;</span><span>_</span></span>
+      <h1>Sign in the car?</h1>
+    </div>
+    <p id="intro">Check that the car shows this code, then confirm.</p>
+    <div class="pair-check" id="check">····</div>
+    <button type="button" id="confirm" disabled>Sign in the car</button>
+    <p class="error" id="error" hidden></p>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const code = location.pathname.split("/").pop();
+    const fail = (msg) => { $("error").textContent = msg; $("error").hidden = false; $("confirm").hidden = true; };
+    (async () => {
+      const resp = await fetch(`/api/pair/${encodeURIComponent(code)}`, { cache: "no-store" });
+      const data = await resp.json();
+      if (!resp.ok) return fail(data.detail);
+      $("check").textContent = data.check;
+      $("confirm").disabled = false;
+    })();
+    $("confirm").onclick = async () => {
+      $("confirm").disabled = true;
+      const resp = await fetch(`/api/pair/${encodeURIComponent(code)}`, { method: "POST" });
+      const data = await resp.json();
+      if (!resp.ok) return fail(data.detail);
+      $("intro").textContent = "Done. The car is signing in now.";
+      $("confirm").hidden = true;
+    };
+  </script>
+</body>
+</html>
