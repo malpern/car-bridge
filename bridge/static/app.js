@@ -14,7 +14,7 @@ const state = {
   speedMps: null,
   caps: { server_stt: false, server_tts: false },
   running: false,    // the co-driver session is on (mic open)
-  paused: false,     // you tapped the orb to mute the mic
+  paused: false,     // you tapped the wave to mute the mic
   codriver: "idle",  // idle | listening | thinking | speaking (from the server)
 };
 
@@ -27,6 +27,7 @@ const isMoving = () => state.speedMps !== null && state.speedMps > MOVING_MPS;
 
 function updateMode() {
   if (isMoving()) state.manualParked = false;
+  document.body.dataset.moving = isMoving() ? "yes" : "no";
   const next = state.manualParked ? "parked" : "drive";
   if (next !== state.mode) {
     state.mode = next;
@@ -57,6 +58,13 @@ $("parked-btn").onclick = () => {
   updateMode();
 };
 $("drive-btn").onclick = () => { state.manualParked = false; updateMode(); };
+// The "waiting" badge takes you straight to Approvals, if you're stopped.
+$("pending-badge").onclick = () => {
+  if (isMoving()) return;
+  state.manualParked = true;
+  updateMode();
+  openTab("approvals");
+};
 
 async function api(path, options = {}) {
   const headers = { "X-Car-Mode": state.mode, ...(options.headers || {}) };
@@ -85,7 +93,7 @@ function connect() {
 
 function setConn(on) {
   $("conn-dot").classList.toggle("on", on);
-  $("conn-text").textContent = on ? "Mac Mini connected" : "Reconnecting…";
+  $("conn-text").textContent = on ? "mac mini" : "reconnecting…";
 }
 
 setInterval(() => { if (socket && socket.readyState === 1) socket.send("ping"); }, 25000);
@@ -114,10 +122,14 @@ function handleEvent(event) {
 
 function setWorker(kind, text) {
   document.body.dataset.worker = kind;
-  $("worker-text").textContent = text.length > 32 ? text.slice(0, 30) + "…" : text;
+  const t = text.toLowerCase();
+  $("worker-text").textContent = t.length > 40 ? t.slice(0, 38) + "…" : t;
 }
 
-// The orb and one word are all drive mode shows.
+// Drive mode shows a waveform, one lowercase word and a status bar. Colour and
+// motion say what's happening; the words are only there for a passenger.
+const STATE_WORDS = { off: "", paused: "paused", you: "hearing you", listening: "listening", thinking: "thinking", speaking: "speaking" };
+
 function renderState() {
   let s;
   if (!state.running) s = "off";
@@ -125,9 +137,52 @@ function renderState() {
   else if (vad.inSpeech) s = "you";
   else s = player.active() ? "speaking" : state.codriver === "thinking" ? "thinking" : "listening";
   document.body.dataset.state = s;
-  const words = { off: "", paused: "Paused", you: "", listening: "Listening", thinking: "Thinking", speaking: "" };
-  $("state-word").textContent = words[s];
-  $("hint").textContent = s === "paused" ? "Tap to resume" : s === "off" ? "One tap when you get in. Then just talk." : "Just talk. Tap the circle to pause.";
+  $("state-word").textContent = STATE_WORDS[s];
+  $("hint").textContent = s === "off" ? "" : s === "paused" ? "tap the wave to resume" : "tap the wave to pause";
+}
+
+// The waveform: thin bars that follow your voice while listening, ripple while the
+// co-driver speaks, and sweep while it thinks.
+const WAVE_BARS = 56;
+const wave = { bars: [], levels: new Array(WAVE_BARS).fill(0) };
+
+function buildWave() {
+  const box = $("wave");
+  for (let i = 0; i < WAVE_BARS; i++) {
+    const bar = document.createElement("span");
+    box.appendChild(bar);
+    wave.bars.push(bar);
+  }
+  requestAnimationFrame(drawWave);
+}
+
+function pushLevel(rms) {
+  // Above the road-noise floor, compressed so quiet speech still shows.
+  const level = Math.sqrt(Math.max(0, rms - vad.noiseFloor) / 0.12);
+  wave.levels.push(Math.min(1, level));
+  wave.levels.shift();
+}
+
+function drawWave(now) {
+  const s = document.body.dataset.state;
+  const n = wave.bars.length;
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1);
+    const taper = 0.3 + 0.7 * Math.sin(Math.PI * x); // calmer at the edges
+    let h;
+    if (s === "you" || s === "listening") {
+      h = 0.05 + 0.95 * wave.levels[i];
+    } else if (s === "speaking") {
+      h = 0.12 + 0.55 * Math.abs(Math.sin(now / 170 + i * 0.5)) * (0.55 + 0.45 * Math.sin(now / 430 + i * 0.23));
+    } else if (s === "thinking") {
+      const head = ((now / 1100) % 1.5) - 0.25;
+      h = 0.05 + 0.45 * Math.exp(-((x - head) ** 2) / 0.006);
+    } else {
+      h = 0.03;
+    }
+    wave.bars[i].style.transform = `scaleY(${Math.max(0.03, h * taper).toFixed(3)})`;
+  }
+  requestAnimationFrame(drawWave);
 }
 
 // ---------------------------------------------------------------------------
@@ -147,6 +202,7 @@ const vad = {
 let audioCtx = null;
 
 $("start").onclick = startCoDriver;
+buildWave();
 $("orb").onclick = () => { state.paused = !state.paused; if (state.paused) endUtterance(true); renderState(); };
 
 async function startCoDriver() {
@@ -169,6 +225,7 @@ async function startCoDriver() {
   state.running = true;
   $("start").hidden = true;
   $("orb").hidden = false;
+  $("state-line").hidden = false;
   $("worker-strip").hidden = false;
   chime(880);
   renderState();
@@ -197,6 +254,7 @@ function onSamples(samples) {
 function onFrame(frame) {
   if (state.paused) return;
   const rms = Math.sqrt(frame.reduce((s, x) => s + x * x, 0) / frame.length);
+  pushLevel(rms);
   // Be harder to trigger while we're talking, in case the car speakers leak into the mic.
   const factor = player.active() ? 4.5 : 3.0;
   const threshold = Math.max(0.012, vad.noiseFloor * factor);
@@ -428,30 +486,189 @@ function chime(freq = 740) {
 // ---------------------------------------------------------------------------
 // 5. Parked views. Everything uses textContent, never innerHTML.
 // ---------------------------------------------------------------------------
-function addMessage(kind, text) {
+const LABELS = { claude: "Co-driver", worker: "Claude Code" };
+
+function addMessage(kind, text, follow = false) {
   if (!text) return;
   const el = document.createElement("div");
   el.className = `msg ${kind}`;
-  if (kind === "worker") {
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = "Claude Code";
-    el.appendChild(label);
+  if (kind === "status") {
+    el.appendChild(taskLine(text));
+  } else {
+    if (LABELS[kind]) {
+      const label = document.createElement("div");
+      label.className = "label";
+      label.textContent = LABELS[kind];
+      el.appendChild(label);
+    }
+    const body = document.createElement("div");
+    body.className = "body";
+    if (kind === "you") body.textContent = text;
+    else { body.classList.add("md"); body.appendChild(renderMarkdown(text)); }
+    el.appendChild(body);
   }
-  el.appendChild(document.createTextNode(text));
   const box = $("conversation");
+  const empty = $("conv-empty");
+  if (empty) empty.remove();
+  // Only follow new messages if you're already at the bottom, so reading
+  // something further up isn't yanked away.
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.appendChild(el);
-  box.scrollTop = box.scrollHeight;
+  if (atBottom || follow) box.scrollTop = box.scrollHeight;
 }
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.onclick = () => {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
-    document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${tab.dataset.tab}`));
-    if (tab.dataset.tab === "changes") loadChanges();
-    if (tab.dataset.tab === "approvals") refreshApprovals();
-  };
-});
+// "Claude Code started: <long task>" as one short line; tap to see all of it.
+function taskLine(text) {
+  const prefix = "Claude Code started: ";
+  const task = text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  const what = document.createElement("span");
+  what.className = "what";
+  what.textContent = text.startsWith(prefix) ? "Sent to Claude Code" : "Note";
+  const body = document.createElement("span");
+  body.className = "task";
+  body.textContent = task;
+  summary.append(what, body);
+  details.appendChild(summary);
+  return details;
+}
+
+// A small, safe Markdown renderer: paragraphs, headings, lists, tables, code,
+// **bold** and `code`. It builds DOM nodes with textContent, never innerHTML.
+function renderMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const lines = text.replace(/\r/g, "").split("\n");
+  const LIST = /^\s*([-*•]|\d+[.)])\s+(.*)$/;
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isRule = (l) => /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{0,}:?\s*\|?\s*$/.test(l);
+  const blockStart = (l, next) =>
+    /^\s*```/.test(l) || /^#{1,6}\s/.test(l) || LIST.test(l) || (isRow(l) && next !== undefined && isRule(next));
+  const node = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+
+    if (/^\s*```/.test(line)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      const pre = node("pre");
+      pre.textContent = buf.join("\n");
+      frag.appendChild(pre);
+      continue;
+    }
+
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      const h = node("div", "md-h");
+      appendInline(h, heading[1]);
+      frag.appendChild(h);
+      i++;
+      continue;
+    }
+
+    if (isRow(line) && i + 1 < lines.length && isRule(lines[i + 1])) {
+      const wrap = node("div", "table-wrap");
+      const table = node("table");
+      const head = node("tr");
+      for (const c of cells(line)) { const th = node("th"); appendInline(th, c); head.appendChild(th); }
+      table.appendChild(head);
+      i += 2;
+      while (i < lines.length && isRow(lines[i])) {
+        const tr = node("tr");
+        for (const c of cells(lines[i])) { const td = node("td"); appendInline(td, c); tr.appendChild(td); }
+        table.appendChild(tr);
+        i++;
+      }
+      wrap.appendChild(table);
+      frag.appendChild(wrap);
+      continue;
+    }
+
+    const item = line.match(LIST);
+    if (item) {
+      const ordered = /\d/.test(item[1]);
+      const list = node(ordered ? "ol" : "ul");
+      while (i < lines.length) {
+        const m = lines[i].match(LIST);
+        if (m && /\d/.test(m[1]) === ordered) {
+          const li = node("li");
+          li.dataset.text = m[2];
+          list.appendChild(li);
+          i++;
+        } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && list.lastChild) {
+          list.lastChild.dataset.text += " " + lines[i].trim(); // wrapped item
+          i++;
+        } else break;
+      }
+      for (const li of list.children) { appendInline(li, li.dataset.text); delete li.dataset.text; }
+      frag.appendChild(list);
+      continue;
+    }
+
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !(para.length && blockStart(lines[i], lines[i + 1]))) {
+      para.push(lines[i].trim());
+      i++;
+    }
+    const p = node("p");
+    appendInline(p, para.join(" "));
+    frag.appendChild(p);
+  }
+  return frag;
+}
+
+// Code that may wrap, but only between words: never after the hyphen in "--flag"
+// or "rev-list". Each word is a no-wrap span; the spaces stay plain text.
+function setCodeWords(el, text) {
+  el.textContent = "";
+  for (const piece of text.split(/(\s+)/)) {
+    if (!piece) continue;
+    if (/^\s+$/.test(piece)) { el.appendChild(document.createTextNode(piece)); continue; }
+    const w = document.createElement("span");
+    w.className = "word";
+    w.textContent = piece;
+    el.appendChild(w);
+  }
+}
+
+function appendInline(parent, text) {
+  for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)) {
+    if (!part) continue;
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 1) {
+      const code = document.createElement("code");
+      const raw = part.slice(1, -1);
+      if (raw.length > 36) {
+        code.className = "long";
+        setCodeWords(code, raw);
+      } else {
+        code.textContent = raw;
+      }
+      parent.appendChild(code);
+    } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      const b = document.createElement("strong");
+      b.textContent = part.slice(2, -2);
+      parent.appendChild(b);
+    } else {
+      // Plain links "[text](url)" read as just their text in the car.
+      parent.appendChild(document.createTextNode(part.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")));
+    }
+  }
+}
+
+function openTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== `tab-${name}`));
+  if (name === "conversation") requestAnimationFrame(scrollToNewest);
+  if (name === "changes") loadChanges();
+  if (name === "approvals") refreshApprovals();
+}
+document.querySelectorAll(".tab").forEach((tab) => { tab.onclick = () => openTab(tab.dataset.tab); });
 
 $("text-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -464,7 +681,8 @@ $("text-form").onsubmit = async (e) => {
 $("stop-btn").onclick = () => api("/api/interrupt", { method: "POST" });
 $("refresh-changes").onclick = () => loadChanges();
 
-function loadParkedViews() { loadChanges(); refreshApprovals(); }
+function scrollToNewest() { const box = $("conversation"); box.scrollTop = box.scrollHeight; }
+function loadParkedViews() { requestAnimationFrame(scrollToNewest); loadChanges(); refreshApprovals(); }
 
 async function loadChanges() {
   if (state.mode !== "parked") return;
@@ -475,7 +693,7 @@ async function loadChanges() {
   const data = await resp.json();
   $("branch").textContent = data.branch;
   const lines = data.stat.trim().split("\n");
-  $("stat-summary").textContent = lines[lines.length - 1] || "No changes";
+  $("stat-summary").textContent = lines[lines.length - 1] || "no uncommitted changes";
   $("log").textContent = data.log;
   for (const line of data.patch.split("\n")) {
     const span = document.createElement("span");
@@ -498,17 +716,27 @@ function renderApprovals(items) {
   const count = items.length;
   $("pending-badge").hidden = count === 0;
   $("pending-badge").textContent = `${count} waiting`;
+  $("pending-badge").title = "Show approvals";
   $("approvals-count").textContent = count ? `(${count})` : "";
   const box = $("approvals");
   box.textContent = "";
-  if (!count) { box.textContent = "Nothing waiting."; return; }
+  if (!count) {
+    const e = document.createElement("div");
+    e.className = "empty-state";
+    const t = document.createElement("div");
+    t.className = "empty-title";
+    t.textContent = "Nothing waiting";
+    e.append(t, "Anything Claude Code holds back for you shows up here.");
+    box.appendChild(e);
+    return;
+  }
   for (const item of items) {
     const card = document.createElement("div");
     card.className = "approval";
     const title = document.createElement("strong");
     title.textContent = item.summary;
     const code = document.createElement("code");
-    code.textContent = item.detail;
+    setCodeWords(code, item.detail);
     const yes = document.createElement("button");
     yes.className = "yes";
     yes.textContent = "Approve & run";
@@ -536,9 +764,9 @@ async function decide(id, approve) {
   state.codriver = data.codriver_state;
   setWorker(data.worker_busy ? "busy" : "idle", data.worker_status);
   for (const event of data.history) {
-    if (event.type === "transcript") addMessage(event.who === "driver" ? "you" : "claude", event.text);
-    if (event.type === "worker_started") addMessage("status", `Claude Code started: ${event.task}`);
-    if (event.type === "worker_done") addMessage("worker", event.full);
+    if (event.type === "transcript") addMessage(event.who === "driver" ? "you" : "claude", event.text, true);
+    if (event.type === "worker_started") addMessage("status", `Claude Code started: ${event.task}`, true);
+    if (event.type === "worker_done") addMessage("worker", event.full, true);
   }
   renderApprovals(data.approvals);
   renderState();

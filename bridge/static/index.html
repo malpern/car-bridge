@@ -4,31 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Car Bridge</title>
+  <meta name="theme-color" content="#191a21">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23282a36'/%3E%3Cpath d='M9 10l6 6-6 6' fill='none' stroke='%23bd93f9' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M17 22h7' stroke='%2350fa7b' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-mode="drive" data-state="off" data-worker="idle">
   <header class="topbar">
-    <div class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">Connecting…</span></div>
-    <div class="mode-badge" id="mode-badge">DRIVE MODE</div>
-    <div class="top-actions">
-      <span class="pending-badge" id="pending-badge" hidden>0 waiting</span>
-      <button id="parked-btn" class="secondary">I'm parked</button>
-      <button id="drive-btn" class="secondary">Drive mode</button>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><span>&rsaquo;</span><span>_</span></span>
+      <span class="name">car-bridge</span>
+      <span class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">connecting…</span></span>
     </div>
+    <div class="mode-switch" role="group" aria-label="Mode">
+      <button id="drive-btn" class="seg">Driving</button>
+      <button id="parked-btn" class="seg">Parked</button>
+    </div>
+    <div class="top-actions">
+      <button class="pending-badge" id="pending-badge" hidden>0 waiting</button>
+    </div>
+    <span id="mode-badge" hidden></span>
   </header>
 
-  <!-- DRIVE MODE: a conversation, not a control panel. Nothing to read. -->
+  <!-- DRIVE MODE: a conversation, not a control panel. Colour and motion carry the
+       state, so there is nothing to read while moving. -->
   <main id="drive" class="drive">
-    <button id="start" class="start">Start co-driver</button>
-    <button id="orb" class="orb" aria-label="Tap to pause or resume listening" hidden>
-      <span class="orb-core" id="orb-core"></span>
+    <button id="start" class="start">
+      <span class="start-label">Start co-driver</span>
+      <span class="start-sub">tap once, then just talk</span>
     </button>
-    <div class="state-word" id="state-word"></div>
-    <div class="hint" id="hint">One tap when you get in. Then just talk.</div>
-    <div class="worker-strip" id="worker-strip" hidden>
-      <span class="worker-dot" id="worker-dot"></span>
-      <span>Claude Code</span><span class="sep">·</span><span id="worker-text">Idle</span>
+    <button id="orb" class="voice" aria-label="Tap to pause or resume listening" hidden>
+      <span class="wave" id="wave"></span>
+    </button>
+    <div class="state-line" id="state-line" hidden>
+      <span class="prompt">&rsaquo;</span><span class="state-word" id="state-word"></span><span class="caret"></span>
     </div>
+    <div class="hint" id="hint"></div>
+    <footer class="statusbar" id="worker-strip" hidden>
+      <span class="sb-name">claude code</span>
+      <span class="sb-spinner" aria-hidden="true"></span>
+      <span class="sb-text" id="worker-text">idle</span>
+    </footer>
   </main>
 
   <!-- PARKED MODE: review what happened. Hidden while the car is moving. -->
@@ -40,7 +55,12 @@
     </nav>
 
     <section id="tab-conversation" class="panel">
-      <div id="conversation" class="conversation"></div>
+      <div id="conversation" class="conversation">
+        <div class="empty-state" id="conv-empty">
+          <div class="empty-title">Nothing yet</div>
+          <div>Start the co-driver in drive mode and talk, or type below.</div>
+        </div>
+      </div>
       <form id="text-form" class="text-form">
         <input id="text-input" placeholder="Type to your co-driver" autocomplete="off">
         <button type="submit">Send</button>
@@ -58,13 +78,13 @@
     </section>
 
     <section id="tab-approvals" class="panel" hidden>
-      <p class="muted">Actions Claude held back while you were driving. Approve to run once.</p>
+      <p class="approvals-intro">Actions Claude Code held back while you were driving. Approve one to run it once.</p>
       <div id="approvals"></div>
     </section>
   </main>
 
-  <div class="motion-warning" id="motion-warning" hidden>
-    Can't detect motion on this browser. Use the parked view only when stopped.
+  <div class="motion-warning" id="motion-warning" role="status" hidden>
+    <strong>No speed signal.</strong> This browser can't tell if the car is moving. Use Parked only when stopped.
   </div>
 
   <script src="/static/app.js"></script>
