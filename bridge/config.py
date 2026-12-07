@@ -1,0 +1,55 @@
+"""Settings, read once from environment variables.
+
+Beginner version: plain `os.environ.get(...)` calls collected in a dataclass.
+(An advanced version would use pydantic-settings, which validates types for you.)
+
+Swift connection: this dataclass is like a Swift `struct Config` with `let`
+properties. `frozen=True` makes the fields read-only, the same as `let`.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Config:
+    # Shared secret you type into the car's browser once. Long and random.
+    token: str
+    # The git worktree Claude works in, e.g. ~/code/KeyPath-car (never your main checkout).
+    worktree: Path
+    # "claude" for the real agent, "fake" for UI development without spending tokens.
+    agent: str = "fake"
+    # Optional model override; empty means "use Claude Code's default".
+    model: str = ""
+    # Send cookies only over HTTPS. Turn off only for local http://localhost testing.
+    secure_cookies: bool = True
+    # Whisper model size for speech-to-text on the Mac ("base.en" is fast, "small.en" is better).
+    whisper_model: str = "base.en"
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        token = os.environ.get("CAR_BRIDGE_TOKEN", "")
+        if len(token) < 24:
+            raise SystemExit(
+                "CAR_BRIDGE_TOKEN must be set to a random string of 24+ characters.\n"
+                "Generate one with:  python3 -c 'import secrets; print(secrets.token_urlsafe(32))'"
+            )
+        worktree = Path(os.environ.get("CAR_BRIDGE_WORKTREE", ".")).expanduser().resolve()
+        return cls(
+            token=token,
+            worktree=worktree,
+            agent=os.environ.get("CAR_BRIDGE_AGENT", "fake"),
+            model=os.environ.get("CAR_BRIDGE_MODEL", ""),
+            secure_cookies=_bool("CAR_BRIDGE_SECURE_COOKIES", True),
+            whisper_model=os.environ.get("CAR_BRIDGE_WHISPER_MODEL", "base.en"),
+        )

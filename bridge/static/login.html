@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Bridge – Log in</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+  <form method="post" action="/login" class="login-card">
+    <h1>Car Bridge</h1>
+    <p>Enter your access token. Do this while parked; it's remembered for 30 days.</p>
+    <input name="token" type="password" autocomplete="current-password" placeholder="Access token" required autofocus>
+    <button type="submit">Log in</button>
+    <p class="error" id="error" hidden>That token didn't work.</p>
+  </form>
+  <script>
+    if (location.search.includes("error")) document.getElementById("error").hidden = false;
+  </script>
+</body>
+</html>

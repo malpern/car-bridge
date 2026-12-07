@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Bridge</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-mode="drive" data-listening="false" data-busy="false">
+  <header class="topbar">
+    <div class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">Connecting…</span></div>
+    <div class="mode-badge" id="mode-badge">DRIVE MODE</div>
+    <div class="top-actions">
+      <span class="pending-badge" id="pending-badge" hidden>0 waiting</span>
+      <button id="parked-btn" class="secondary">I'm parked</button>
+      <button id="drive-btn" class="secondary">Drive mode</button>
+    </div>
+  </header>
+
+  <!-- DRIVE MODE: one big button, one short status line. No code, no reading. -->
+  <main id="drive" class="drive">
+    <div class="big-status" id="big-status">Ready</div>
+    <button id="talk" class="talk" aria-label="Tap to talk">
+      <span class="talk-label" id="talk-label">Tap to talk</span>
+    </button>
+    <div class="hint">Say “status”, “repeat”, or “stop” any time</div>
+  </main>
+
+  <!-- PARKED MODE: review what happened. Hidden while the car is moving. -->
+  <main id="parked" class="parked">
+    <nav class="tabs">
+      <button data-tab="conversation" class="tab active">Conversation</button>
+      <button data-tab="changes" class="tab">Changes</button>
+      <button data-tab="approvals" class="tab">Approvals <span id="approvals-count"></span></button>
+    </nav>
+
+    <section id="tab-conversation" class="panel">
+      <div id="conversation" class="conversation"></div>
+      <form id="text-form" class="text-form">
+        <input id="text-input" placeholder="Type a request (parked only)" autocomplete="off">
+        <button type="submit">Send</button>
+        <button type="button" id="stop-btn" class="danger">Stop</button>
+      </form>
+    </section>
+
+    <section id="tab-changes" class="panel" hidden>
+      <div class="changes-head">
+        <div><strong id="branch">–</strong> <span id="stat-summary" class="muted"></span></div>
+        <button id="refresh-changes" class="secondary">Refresh</button>
+      </div>
+      <pre id="log" class="log"></pre>
+      <pre id="diff" class="diff"></pre>
+    </section>
+
+    <section id="tab-approvals" class="panel" hidden>
+      <p class="muted">Actions Claude held back while you were driving. Approve to run once.</p>
+      <div id="approvals"></div>
+    </section>
+  </main>
+
+  <div class="motion-warning" id="motion-warning" hidden>
+    Can't detect motion on this browser. Use the parked view only when stopped.
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

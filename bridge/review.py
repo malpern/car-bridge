@@ -1,0 +1,37 @@
+"""Read-only git views of the worktree for the parked screen."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+MAX_PATCH_CHARS = 200_000
+
+
+async def _git(worktree: Path, *args: str) -> str:
+    proc = await asyncio.create_subprocess_exec(
+        "git", "-C", str(worktree), *args,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(err.decode(errors="replace").strip() or "git failed")
+    return out.decode(errors="replace")
+
+
+async def changes(worktree: Path) -> dict:
+    """Uncommitted changes plus this branch's recent commits."""
+    branch = (await _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")).strip()
+    status = await _git(worktree, "status", "--short")
+    stat = await _git(worktree, "diff", "HEAD", "--stat")
+    patch = await _git(worktree, "diff", "HEAD")
+    log = await _git(worktree, "log", "--oneline", "-n", "10")
+    truncated = len(patch) > MAX_PATCH_CHARS
+    return {
+        "branch": branch,
+        "status": status,
+        "stat": stat,
+        "patch": patch[:MAX_PATCH_CHARS],
+        "truncated": truncated,
+        "log": log,
+    }

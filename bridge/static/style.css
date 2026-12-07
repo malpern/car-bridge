@@ -1,0 +1,90 @@
+/* Dark, high-contrast, huge touch targets. Designed for a 15" car screen
+   viewed at arm's length, often in sunlight. */
+:root {
+  --bg: #0b0d10;
+  --panel: #14181d;
+  --line: #262c34;
+  --text: #f2f4f7;
+  --muted: #8a94a3;
+  --accent: #4f8cff;
+  --listen: #ff4d4f;
+  --busy: #f5a524;
+  --ok: #2fbf71;
+  --add: #12361f;
+  --del: #3d1518;
+  --radius: 18px;
+  font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+button { font: inherit; cursor: pointer; border: 0; border-radius: var(--radius); }
+button.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 14px 22px; font-size: 20px; }
+button.danger { background: var(--listen); color: white; }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+
+/* ---- top bar ---- */
+.topbar { display: flex; align-items: center; justify-content: space-between; padding: 16px 28px; border-bottom: 1px solid var(--line); height: 84px; }
+.conn { display: flex; align-items: center; gap: 10px; font-size: 20px; color: var(--muted); }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+.dot.on { background: var(--ok); }
+.mode-badge { font-size: 18px; letter-spacing: 0.12em; font-weight: 700; color: var(--muted); }
+.top-actions { display: flex; gap: 14px; align-items: center; }
+.pending-badge { background: var(--busy); color: #111; font-weight: 700; padding: 8px 16px; border-radius: 999px; font-size: 18px; }
+
+/* ---- mode switching ---- */
+body[data-mode="drive"] #parked, body[data-mode="drive"] #drive-btn { display: none; }
+body[data-mode="parked"] #drive, body[data-mode="parked"] #parked-btn { display: none; }
+
+/* ---- drive mode ---- */
+.drive { height: calc(100% - 84px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
+.big-status { font-size: 64px; font-weight: 700; text-align: center; max-width: 90%; min-height: 80px; }
+.talk { width: 380px; height: 380px; border-radius: 50%; background: var(--accent); color: white; font-size: 40px; font-weight: 700; box-shadow: 0 0 0 0 rgba(79,140,255,0.5); transition: background 0.2s; }
+body[data-busy="true"] .talk { background: #2c3440; }
+body[data-busy="true"] .big-status { color: var(--busy); }
+body[data-listening="true"] .talk { background: var(--listen); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,77,79,0.6); } 100% { box-shadow: 0 0 0 48px rgba(255,77,79,0); } }
+.hint { font-size: 24px; color: var(--muted); }
+
+/* ---- parked mode ---- */
+.parked { height: calc(100% - 84px); display: flex; flex-direction: column; padding: 0 28px 20px; }
+.tabs { display: flex; gap: 8px; padding: 16px 0; }
+.tab { background: transparent; color: var(--muted); padding: 14px 26px; font-size: 22px; }
+.tab.active { background: var(--panel); color: var(--text); }
+.panel { flex: 1; overflow: auto; background: var(--panel); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; min-height: 0; }
+
+.conversation { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 14px; font-size: 20px; line-height: 1.45; }
+.msg { padding: 14px 18px; border-radius: 14px; max-width: 85%; white-space: pre-wrap; }
+.msg.you { align-self: flex-end; background: #1f3a6b; }
+.msg.claude { align-self: flex-start; background: #1b2027; border: 1px solid var(--line); }
+.msg.status { align-self: center; color: var(--muted); font-size: 16px; padding: 2px; }
+.msg .spoken { color: var(--ok); margin-top: 10px; font-style: italic; }
+.text-form { display: flex; gap: 12px; padding-top: 16px; }
+.text-form input { flex: 1; font-size: 22px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.text-form button { padding: 0 26px; font-size: 20px; background: var(--accent); color: white; }
+.text-form button.danger { background: var(--listen); }
+
+.changes-head { display: flex; justify-content: space-between; align-items: center; font-size: 22px; margin-bottom: 12px; }
+.log { color: var(--muted); font-size: 16px; margin: 0 0 12px; }
+.diff { margin: 0; font: 15px/1.45 ui-monospace, Menlo, monospace; overflow: auto; flex: 1; }
+.diff .add { background: var(--add); display: block; }
+.diff .del { background: var(--del); display: block; }
+.diff .hunk { color: var(--accent); display: block; }
+.diff .file { color: var(--busy); font-weight: 700; display: block; margin-top: 12px; }
+
+.approval { border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; font-size: 20px; }
+.approval code { display: block; background: var(--bg); padding: 12px; border-radius: 10px; margin: 10px 0 14px; font-size: 17px; white-space: pre-wrap; }
+.approval button { padding: 14px 28px; font-size: 20px; margin-right: 10px; }
+.approval .yes { background: var(--ok); color: #06140b; }
+.approval .no { background: var(--line); color: var(--text); }
+
+.motion-warning { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--busy); color: #111; padding: 10px 18px; border-radius: 12px; font-size: 18px; }
+
+/* ---- login ---- */
+body.login { display: flex; align-items: center; justify-content: center; }
+.login-card { background: var(--panel); padding: 40px; border-radius: var(--radius); width: min(560px, 90%); display: flex; flex-direction: column; gap: 18px; font-size: 20px; }
+.login-card h1 { margin: 0; }
+.login-card input { font-size: 22px; padding: 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.login-card button { padding: 16px; font-size: 22px; background: var(--accent); color: white; }
+.error { color: var(--listen); }
