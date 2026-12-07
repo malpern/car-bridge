@@ -149,6 +149,13 @@ def create_app(cfg: Config) -> FastAPI:
         page = "index.html" if is_authed(request.cookies.get(COOKIE)) else "login.html"
         return FileResponse(STATIC / page, headers={"Cache-Control": "no-store"})
 
+    @app.get("/mic-test")
+    async def mic_test():
+        # Public on purpose: it sends nothing to the server, and you want it
+        # before anything else is set up. It answers "will this car's browser
+        # give a web page the microphone?"
+        return FileResponse(STATIC / "mic-test.html", headers={"Cache-Control": "no-store"})
+
     @app.post("/login")
     async def login(token: str = Form(...)):
         now = time.time()

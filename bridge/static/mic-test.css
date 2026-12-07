@@ -1,0 +1,39 @@
+/* Mic test page. Builds on the variables in style.css. */
+body.mic-test { height: auto; min-height: 100%; padding: 32px 40px 60px; max-width: 1100px; margin: 0 auto; }
+.mic-test h1 { font-size: 40px; margin: 0 0 8px; }
+.mic-test header p { font-size: 20px; margin: 0 0 24px; }
+.mic-test a { color: var(--accent); }
+
+.verdict { font-size: 28px; font-weight: 700; padding: 22px 28px; border-radius: var(--radius); background: var(--panel); border: 2px solid var(--line); margin-bottom: 24px; }
+.verdict[data-state="pass"] { border-color: var(--ok); color: var(--ok); }
+.verdict[data-state="fail"] { border-color: var(--listen); color: var(--listen); }
+.verdict[data-state="warn"] { border-color: var(--busy); color: var(--busy); }
+
+.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+.check { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 26px; }
+.check-head { display: flex; align-items: center; gap: 16px; }
+.check h2 { font-size: 26px; margin: 0; flex: 1; }
+.check .detail { font-size: 20px; margin: 12px 0 0; line-height: 1.4; }
+.check .stats { font-size: 17px; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+
+button.primary { background: var(--accent); color: white; font-size: 20px; font-weight: 600; padding: 16px 26px; min-width: 220px; }
+button.primary:disabled { opacity: 0.4; cursor: default; }
+
+.pill { flex: none; width: 92px; text-align: center; font-size: 15px; font-weight: 800; letter-spacing: 0.1em; padding: 8px 0; border-radius: 999px; background: var(--line); color: var(--muted); }
+.pill::after { content: "—"; }
+.check[data-state="running"] .pill { background: var(--accent); color: white; }
+.check[data-state="running"] .pill::after { content: "…"; }
+.check[data-state="pass"] .pill { background: var(--ok); color: #06140c; }
+.check[data-state="pass"] .pill::after { content: "PASS"; }
+.check[data-state="fail"] .pill { background: var(--listen); color: white; }
+.check[data-state="fail"] .pill::after { content: "FAIL"; }
+.check[data-state="warn"] .pill { background: var(--busy); color: #111; }
+.check[data-state="warn"] .pill::after { content: "CHECK"; }
+
+.meter { position: relative; height: 28px; margin-top: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+#meter-fill { height: 100%; width: 0%; background: var(--ok); transition: width 60ms linear; }
+#meter-threshold { position: absolute; top: 0; bottom: 0; width: 3px; left: 0; background: var(--busy); }
+
+.answer { display: flex; align-items: center; gap: 14px; margin-top: 14px; font-size: 20px; }
+
+.mic-test footer { margin-top: 32px; font-size: 15px; word-break: break-word; }
