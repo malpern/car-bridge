@@ -49,6 +49,9 @@ class Config:
     elevenlabs_model: str = "eleven_flash_v2_5"
     # Read from ELEVENLABS_API_KEY. repr=False keeps it out of logs and error messages.
     elevenlabs_api_key: str = field(default="", repr=False)
+    # Let builds and tests run without your approval. They run code Claude can
+    # edit, so a test can do anything this Mac account can. Off by default.
+    unattended_builds: bool = False
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -74,4 +77,5 @@ class Config:
             elevenlabs_voice=os.environ.get("CAR_BRIDGE_ELEVENLABS_VOICE", "") or "SAz9YHcvj6GT2YYXdXww",
             elevenlabs_model=os.environ.get("CAR_BRIDGE_ELEVENLABS_MODEL", "") or "eleven_flash_v2_5",
             elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", ""),
+            unattended_builds=_bool("CAR_BRIDGE_UNATTENDED_BUILDS", False),
         )

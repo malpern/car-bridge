@@ -1,16 +1,81 @@
+from pathlib import Path
+
+import pytest
+
 from bridge.agent import split_spoken
 from bridge.approvals import ApprovalQueue
 from bridge.policy import classify
 
 
-def test_reads_and_edits_are_allowed():
-    assert classify("Read", {"file_path": "x.swift"}) == "allow"
-    assert classify("Edit", {"file_path": "x.swift"}) == "allow"
+@pytest.fixture
+def worktree(tmp_path: Path) -> Path:
+    tree = tmp_path / "KeyPath-car"
+    (tree / "Sources").mkdir(parents=True)
+    (tree / "Sources" / "x.swift").write_text("let a = 1\n")
+    (tmp_path / "secret.txt").write_text("not for the car\n")
+    return tree
+
+
+def test_reads_and_edits_inside_the_worktree_are_allowed(worktree):
+    assert classify("Read", {"file_path": "Sources/x.swift"}, worktree) == "allow"
+    assert classify("Read", {"file_path": str(worktree / "Sources/x.swift")}, worktree) == "allow"
+    assert classify("Edit", {"file_path": "Sources/x.swift"}, worktree) == "allow"
+    assert classify("Write", {"file_path": "Sources/new.swift"}, worktree) == "allow"
+    assert classify("Grep", {"pattern": "let", "path": "Sources"}, worktree) == "allow"
+    assert classify("Glob", {"pattern": "**/*.swift"}, worktree) == "allow"
+    assert classify("LS", {}, worktree) == "allow"
+
+
+@pytest.mark.parametrize("tool, tool_input", [
+    ("Read", {"file_path": "~/.ssh/id_ed25519"}),
+    ("Read", {"file_path": "../secret.txt"}),
+    ("Read", {"file_path": "/etc/hosts"}),
+    ("Write", {"file_path": "~/Library/LaunchAgents/evil.plist"}),
+    ("Edit", {"file_path": "../secret.txt"}),
+    ("NotebookEdit", {"notebook_path": "/tmp/x.ipynb"}),
+    ("Grep", {"pattern": "KEY", "path": "~/.config"}),
+    ("Grep", {"pattern": "KEY", "glob": "../**"}),
+    ("Glob", {"pattern": "/Users/**/*.pem"}),
+    ("Glob", {"pattern": "../../**"}),
+    ("LS", {"path": "/"}),
+])
+def test_files_outside_the_worktree_are_refused(worktree, tool, tool_input):
+    assert classify(tool, tool_input, worktree) == "deny"
+
+
+def test_a_symlink_out_of_the_worktree_is_outside(worktree):
+    (worktree / "link").symlink_to(worktree.parent / "secret.txt")
+    assert classify("Read", {"file_path": "link"}, worktree) == "deny"
+
+
+def test_without_a_worktree_file_tools_ask(worktree):
+    assert classify("Read", {"file_path": "x.swift"}) == "ask"
 
 
 def test_safe_commands_run_unattended():
-    assert classify("Bash", {"command": "swift test"}) == "allow"
     assert classify("Bash", {"command": "git diff --stat"}) == "allow"
+    assert classify("Bash", {"command": "git status"}) == "allow"
+
+
+def test_builds_and_tests_ask_unless_allowed():
+    assert classify("Bash", {"command": "swift test"}) == "ask"
+    assert classify("Bash", {"command": "swift test"}, unattended_builds=True) == "allow"
+
+
+def test_shell_file_reads_go_through_the_read_tool():
+    assert classify("Bash", {"command": "cat ~/.ssh/id_ed25519"}) == "ask"
+    assert classify("Bash", {"command": "grep -r KEY ~/.config"}) == "ask"
+
+
+@pytest.mark.parametrize("command", [
+    "git diff --no-index ~/.ssh/id_ed25519 /dev/null",
+    "git -C ~/dotfiles log",
+    "git -c core.pager=sh log",
+    "git log --git-dir=/tmp/x",
+    'git commit -m "unbalanced',
+])
+def test_git_options_that_leave_the_repo_ask(command):
+    assert classify("Bash", {"command": command}) == "ask"
 
 
 def test_chained_commands_need_approval_even_with_a_safe_prefix():

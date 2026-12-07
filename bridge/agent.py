@@ -130,9 +130,11 @@ class ClaudeAgent:
         options = ClaudeAgentOptions(
             cwd=str(self.cfg.worktree),
             # Edits inside the worktree are auto-approved; everything else goes
-            # through _can_use_tool below.
+            # through _can_use_tool below. Nothing is pre-approved with
+            # allowed_tools: that would skip _can_use_tool, which is what keeps
+            # reads inside the worktree.
             permission_mode="acceptEdits",
-            allowed_tools=sorted(policy.READ_ONLY_TOOLS),
+            allowed_tools=[],
             can_use_tool=self._can_use_tool,
             system_prompt={"type": "preset", "preset": "claude_code", "append": VOICE_PROMPT},
             # Load the repo's CLAUDE.md and .claude/settings.json, like Claude Code does.
@@ -178,7 +180,9 @@ class ClaudeAgent:
         if self.approvals.consume_grant(tool, tool_input):
             return PermissionResultAllow()
 
-        decision = policy.classify(tool, tool_input)
+        decision = policy.classify(
+            tool, tool_input, self.cfg.worktree, unattended_builds=self.cfg.unattended_builds
+        )
         if decision == "allow":
             return PermissionResultAllow()
         if decision == "deny":
