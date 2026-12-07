@@ -28,4 +28,13 @@ if [ "${CAR_BRIDGE_TTS:-say}" = elevenlabs ] && [ -z "${ELEVENLABS_API_KEY:-}" ]
   unset key
 fi
 
+# A long-lived Claude Code token (made by scripts/save-claude-token.py) keeps the worker
+# signed in after an ordinary `claude auth login` expires. Read from a private file; never printed.
+token_file="${CAR_BRIDGE_CLAUDE_TOKEN_FILE:-$HOME/.config/car-bridge/claude-oauth-token}"
+token_file="${token_file/#\~/$HOME}"
+if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -r "$token_file" ]; then
+  CLAUDE_CODE_OAUTH_TOKEN="$(head -n 1 "$token_file")"
+  export CLAUDE_CODE_OAUTH_TOKEN
+fi
+
 exec python -m bridge.app

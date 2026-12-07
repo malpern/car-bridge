@@ -85,6 +85,12 @@ cp .env.example .env                         # fill in the token and worktree
 In `.env`, set `CAR_BRIDGE_BRAIN=claude` and `CAR_BRIDGE_AGENT=claude` for the real thing.
 
 - **Claude credentials:** run `ant auth login` (or set `ANTHROPIC_API_KEY`). Both the co-driver and the worker use it.
+- **Keeping the worker signed in:** an ordinary `claude auth login` expires, and the worker
+  stops with it. Run `scripts/save-claude-token.py` once, in a terminal on the Mac: it runs
+  `claude setup-token`, you approve the sign-in in the browser, and the long-lived token is
+  checked and saved to `~/.config/car-bridge/claude-oauth-token` (mode 600) without being
+  shown. `scripts/run.sh` passes it to Claude Code as `CLAUDE_CODE_OAUTH_TOKEN`. Set
+  `CAR_BRIDGE_CLAUDE_TOKEN_FILE` to keep it somewhere else.
 - **A natural voice:** set `CAR_BRIDGE_TTS=elevenlabs` to speak with
   [ElevenLabs](https://elevenlabs.io). It needs `ELEVENLABS_API_KEY`, either in the service's
   environment or in a sops-encrypted dotenv file named by `CAR_BRIDGE_SECRETS_FILE`.
